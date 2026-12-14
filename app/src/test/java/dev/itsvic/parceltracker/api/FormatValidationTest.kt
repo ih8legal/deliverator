@@ -1,5 +1,6 @@
 import dev.itsvic.parceltracker.api.AllegroOneBoxDeliveryService
 import dev.itsvic.parceltracker.api.AnPostDeliveryService
+import dev.itsvic.parceltracker.api.ChronopostDeliveryService
 import dev.itsvic.parceltracker.api.DpdPlDeliveryService
 import dev.itsvic.parceltracker.api.FPXDeliveryService
 import dev.itsvic.parceltracker.api.FoxpostDeliveryService
@@ -7,6 +8,7 @@ import dev.itsvic.parceltracker.api.InPostDeliveryService
 import dev.itsvic.parceltracker.api.MagyarPostaDeliveryService
 import dev.itsvic.parceltracker.api.PacketaDeliveryService
 import dev.itsvic.parceltracker.api.PolishPostDeliveryService
+import dev.itsvic.parceltracker.api.SpeedXDeliveryService
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -125,6 +127,18 @@ class FormatValidationTest {
   }
 
   @Test
+  fun speedX_ReturnsTrue() {
+    assertTrue(SpeedXDeliveryService.acceptsFormat("SPXPDK123456789012345678"))
+    assertTrue(SpeedXDeliveryService.acceptsFormat("spxpdk123456789012345678"))
+  }
+
+  @Test
+  fun speedX_ReturnsFalse() {
+    assertFalse(SpeedXDeliveryService.acceptsFormat("4PX00000000000000CN"))
+    assertFalse(SpeedXDeliveryService.acceptsFormat("abc123"))
+  }
+
+  @Test
   fun foxpost_FormatsReturnTrue() {
     assertTrue(FoxpostDeliveryService.acceptsFormat("CLFOX000000000000001"))
     assertTrue(FoxpostDeliveryService.acceptsFormat("clfox000000000000001"))
@@ -137,5 +151,16 @@ class FormatValidationTest {
     assertFalse(FoxpostDeliveryService.acceptsFormat("666391234567890"))
     assertFalse(FoxpostDeliveryService.acceptsFormat("Z1234567890"))
     assertFalse(FoxpostDeliveryService.acceptsFormat("12345678901234"))
+  }
+
+  @Test
+  fun chronopost_S10FormatReturnsTrue() {
+    assertTrue(ChronopostDeliveryService.acceptsFormat("XU123456789FR"))
+  }
+
+  @Test
+  fun chronopost_InvalidFormatsReturnFalse() {
+    assertFalse(ChronopostDeliveryService.acceptsFormat("fsjkdkjjksd"))
+    assertFalse(ChronopostDeliveryService.acceptsFormat("12345678901"))
   }
 }

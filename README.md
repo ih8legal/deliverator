@@ -37,10 +37,12 @@ International:
 - Cainiao
 - DHL
 - GLS
+- SpeedX
 - UPS
 
 North America:
 - UniUni
+- USPS
 
 United Kingdom:
 - DPD UK

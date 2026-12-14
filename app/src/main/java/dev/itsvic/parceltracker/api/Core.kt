@@ -10,23 +10,28 @@ import dev.itsvic.parceltracker.R
 import java.time.Instant
 import java.time.LocalDateTime
 import java.util.TimeZone
+import kotlinx.serialization.Serializable
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.converter.moshi.MoshiConverterFactory
 
+@Serializable
 enum class Service {
   UNDEFINED,
   EXAMPLE,
 
   // International
   CAINIAO,
+  DHL_GER,
   DHL,
   GLS,
   UPS,
   FPX,
+  SPX,
 
   // North America
   UNIUNI,
+  USPS,
 
   // United Kingdom
   DPD_UK,
@@ -40,6 +45,7 @@ enum class Service {
   FOXPOST,
   GLS_HUNGARY,
   GLS_NETHERLANDS,
+  GLS_ITALY,
   HERMES,
   MAGYAR_POSTA,
   NOVA_POSHTA,
@@ -56,6 +62,9 @@ enum class Service {
   INPOST,
   INPOST_IT,
   ORLEN_PACZKA,
+  COLISSIMO,
+  CHRONOPOST,
+  CZECH_POST,
 
   // Asia
   EKART,
@@ -72,12 +81,15 @@ val serviceOptions =
 fun getDeliveryService(service: Service): DeliveryService? {
   return when (service) {
     Service.CAINIAO -> CainiaoDeliveryService
+    Service.DHL_GER -> DhlGerDeliveryService
     Service.DHL -> DhlDeliveryService
     Service.GLS -> GLSGlobalDeliveryService
     Service.UPS -> UPSDeliveryService
     Service.FPX -> FPXDeliveryService
+    Service.SPX -> SpeedXDeliveryService
 
     Service.UNIUNI -> UniUniDeliveryService
+    Service.USPS -> UspsDeliveryService
 
     Service.DPD_UK -> DpdUkDeliveryService
     Service.EVRI -> EvriDeliveryService
@@ -89,6 +101,7 @@ fun getDeliveryService(service: Service): DeliveryService? {
     Service.FOXPOST -> FoxpostDeliveryService
     Service.GLS_HUNGARY -> GLSHungaryDeliveryService
     Service.GLS_NETHERLANDS -> GLSNetherlandsDeliveryService
+    Service.GLS_ITALY -> GLSItalyDeliveryService
     Service.HERMES -> HermesDeliveryService
     Service.MAGYAR_POSTA -> MagyarPostaDeliveryService
     Service.NOVA_POSHTA -> NovaPostDeliveryService
@@ -105,6 +118,9 @@ fun getDeliveryService(service: Service): DeliveryService? {
     Service.INPOST -> InPostDeliveryService
     Service.INPOST_IT -> InPostItalyDeliveryService
     Service.ORLEN_PACZKA -> OrlenPaczkaDeliveryService
+    Service.COLISSIMO -> ColissimoDeliveryService
+    Service.CHRONOPOST -> ChronopostDeliveryService
+    Service.CZECH_POST -> CzechPostDeliveryService
 
     Service.EKART -> EKartDeliveryService
     Service.SPX_TH -> SPXThailandDeliveryService
@@ -203,7 +219,19 @@ interface DeliveryService {
   fun acceptsFormat(trackingId: String): Boolean {
     return false
   }
+
+  // List of patterns that match this provider's public tracking-page URLs.
+  // See TrackingUrlPattern for matching semantics.
+  val trackingUrlPatterns: List<TrackingUrlPattern>
+    get() = emptyList()
 }
+
+// A pattern matching a provider's public tracking-page URLs. urlRegex's first
+// capture group must be the tracking ID; postalCodeRegex, if given, has its own
+// first capture group as the postal code. Both are matched independently with
+// Regex.find() (not matchEntire) against the full URL string, so patterns don't
+// need to anchor the whole string or assume query-param ordering.
+data class TrackingUrlPattern(val urlRegex: Regex, val postalCodeRegex: Regex? = null)
 
 class ParcelNonExistentException : Exception("Parcel does not exist in delivery service API")
 

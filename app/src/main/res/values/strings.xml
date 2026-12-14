@@ -44,7 +44,11 @@
   <string name="service_an_post" translatable="false">An Post</string>
   <string name="service_belpost">Belpost</string>
   <string name="service_cainiao" translatable="false">Cainiao</string>
+  <string name="service_chronopost" translatable="false">Chronopost</string>
+  <string name="service_colissimo" translatable="false">Colissimo</string>
+  <string name="service_czech_post">Czech Post</string>
   <string name="service_dhl" translatable="false">DHL</string>
+  <string name="service_dhl_ger">DHL Germany</string>
   <string name="service_dpd_ger">DPD Germany</string>
   <string name="service_dpd_pl">DPD Poland</string>
   <string name="service_dpd_uk">DPD UK</string>
@@ -55,6 +59,7 @@
   <string name="service_foxpost" translatable="false">FOXPOST</string>
   <string name="service_gls" translatable="false">GLS</string>
   <string name="service_gls_hungary">GLS Hungary</string>
+  <string name="service_gls_italy">GLS Italy</string>
   <string name="service_gls_netherlands">GLS Netherlands</string>
   <string name="service_hermes" translatable="false">Hermes</string>
   <string name="service_hungarian_post">Hungarian Post</string>
@@ -70,11 +75,13 @@
   <string name="service_sameday_bg">Sameday Bulgaria</string>
   <string name="service_sameday_hu">Sameday Hungary</string>
   <string name="service_sameday_ro">Sameday Romania</string>
+  <string name="service_spx" translatable="false">SpeedX</string>
   <string name="service_spx_th">SPX Thailand</string>
   <string name="service_ukrposhta">Ukrposhta</string>
   <string name="service_undefined">Undefined</string>
   <string name="service_uniuni" translatable="false">UniUni</string>
   <string name="service_ups" translatable="false">UPS</string>
+  <string name="service_usps" translatable="false">USPS</string>
   <string name="settings">Settings</string>
   <string name="settings_api_keys">API keys</string>
   <string name="settings_experimental">Experimental</string>

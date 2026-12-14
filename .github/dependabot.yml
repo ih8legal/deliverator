@@ -1,0 +1,35 @@
+version: 2
+updates:
+  - package-ecosystem: "gradle"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    groups:
+      # Kotlin, its compiler plugins and KSP have to move together.
+      kotlin:
+        patterns:
+          - "org.jetbrains.kotlin*"
+          - "com.google.devtools.ksp*"
+      androidx:
+        patterns:
+          - "androidx.*"
+        exclude-patterns:
+          # Pinned to a specific alpha on purpose, bump manually.
+          - "androidx.compose.material3:material3"
+      square:
+        patterns:
+          - "com.squareup.*"
+    ignore:
+      # Pinned alpha; Dependabot would otherwise suggest other pre-releases.
+      - dependency-name: "androidx.compose.material3:material3"
+      # Major AGP bumps need manual migration work.
+      - dependency-name: "com.android.tools.build:gradle"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "com.android.application"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
