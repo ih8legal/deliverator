@@ -2,6 +2,7 @@
 package dev.itsvic.parceltracker.api
 
 import android.content.Context
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.webkit.WebResourceError
@@ -144,7 +145,7 @@ object UspsDeliveryService : DeliveryService {
                     request: WebResourceRequest?,
                 ): WebResourceResponse? {
                   val host = request?.url?.host ?: return null
-                  return if (host == "tools.usps.com" || host == "www.usps.com") null
+                  return if (isAllowedHost(host)) null
                   else
                       WebResourceResponse(
                           "text/plain", "utf-8", java.io.ByteArrayInputStream(ByteArray(0)))
@@ -176,7 +177,13 @@ object UspsDeliveryService : DeliveryService {
                 // finish and stop as soon as the tracking card appears. The package data is
                 // server-rendered, so no polling loop is needed - only an inactivity timeout in
                 // case nothing renders.
+                // Server-side redirects are not reported to shouldInterceptRequest, so the origin
+                // of the page that actually finished loading is checked before its DOM is read.
                 override fun onPageFinished(view: WebView?, url: String?) {
+                  if (!isAllowedHost(runCatching { Uri.parse(url).host }.getOrNull())) {
+                    finishWithError(RuntimeException("Unexpected page origin"))
+                    return
+                  }
                   val wv =
                       view
                           ?: run {
@@ -213,6 +220,9 @@ object UspsDeliveryService : DeliveryService {
       cont.invokeOnCancellation { destroy() }
     }
   }
+
+  private fun isAllowedHost(host: String?): Boolean =
+      host == "tools.usps.com" || host == "www.usps.com"
 
   private fun decodeJsString(value: String): String {
     if (value == "null" || value == "\"\"") return ""

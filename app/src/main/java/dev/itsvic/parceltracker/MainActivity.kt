@@ -2,6 +2,7 @@
 package dev.itsvic.parceltracker
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -81,11 +82,16 @@ class MainActivity : ComponentActivity() {
 
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) handleNotificationPermissionStuff()
 
-    parcelToOpen = mutableIntStateOf(intent.getIntExtra("openParcel", -1))
-    // Only resolve the launching intent on a fresh start. After recreation (rotation, process
-    // death) it was already consumed, and resolving it again would replay the share flow.
+    // The launching intent is only acted on for a fresh start. After recreation it was already
+    // handled, and acting on it again would replay a notification or share. A share that is still
+    // pending (not yet consumed by navigation) is carried over through the saved state instead.
+    val fresh = savedInstanceState == null
+    parcelToOpen = mutableIntStateOf(if (fresh) intent.getIntExtra("openParcel", -1) else -1)
+    if (fresh) forwardUnmatchedLink(intent)
     addParcelIntent =
-        mutableStateOf(if (savedInstanceState == null) resolveAddParcelIntent(intent) else null)
+        mutableStateOf(
+            if (fresh) resolveAddParcelIntent(intent)
+            else restorePendingAddParcel(savedInstanceState))
 
     setContent {
       val parcelToOpen by parcelToOpen
@@ -118,12 +124,10 @@ class MainActivity : ComponentActivity() {
           }
         }
         Intent.ACTION_VIEW -> {
-          val data = intent.data
-          if (data == null) null
-          else {
-            val match = parseTrackingUrl(data.toString())
-            AddParcelPage(match?.service, match?.trackingId, match?.postalCode)
-          }
+          // A link that no provider pattern recognises is not ours to handle; it is forwarded to
+          // the browser by forwardUnmatchedLink instead of opening an empty form.
+          val match = intent.data?.let { parseTrackingUrl(it.toString()) }
+          match?.let { AddParcelPage(it.service, it.trackingId, it.postalCode) }
         }
         else -> null
       }
@@ -134,7 +138,47 @@ class MainActivity : ComponentActivity() {
     super.onNewIntent(intent)
     setIntent(intent)
     parcelToOpen.intValue = intent.getIntExtra("openParcel", -1)
+    forwardUnmatchedLink(intent)
     resolveAddParcelIntent(intent)?.let { addParcelIntent.value = it }
+  }
+
+  override fun onSaveInstanceState(outState: Bundle) {
+    super.onSaveInstanceState(outState)
+    // Keep a share that navigation has not consumed yet; consumed ones are null and not saved.
+    addParcelIntent.value?.let {
+      outState.putBoolean("pendingAddParcel", true)
+      outState.putString("pendingAddParcelService", it.prefillService?.name)
+      outState.putString("pendingAddParcelTrackingId", it.prefillTrackingId)
+      outState.putString("pendingAddParcelPostalCode", it.prefillPostalCode)
+    }
+  }
+
+  private fun restorePendingAddParcel(state: Bundle?): AddParcelPage? {
+    if (state == null || !state.getBoolean("pendingAddParcel")) return null
+    val service =
+        state.getString("pendingAddParcelService")?.let {
+          runCatching { Service.valueOf(it) }.getOrNull()
+        }
+    return AddParcelPage(
+        service,
+        state.getString("pendingAddParcelTrackingId"),
+        state.getString("pendingAddParcelPostalCode"),
+    )
+  }
+
+  // The manifest claims whole hosts, so some VIEW links will not be tracking links. Hand those
+  // back to a browser rather than showing an empty Add Parcel form.
+  private fun forwardUnmatchedLink(intent: Intent) {
+    if (intent.action != Intent.ACTION_VIEW) return
+    val data = intent.data ?: return
+    if (parseTrackingUrl(data.toString()) != null) return
+    try {
+      val browse =
+          Intent(Intent.ACTION_VIEW, data).apply {
+            selector = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_BROWSER)
+          }
+      startActivity(browse)
+    } catch (_: ActivityNotFoundException) {}
   }
 
   @RequiresApi(Build.VERSION_CODES.TIRAMISU)
