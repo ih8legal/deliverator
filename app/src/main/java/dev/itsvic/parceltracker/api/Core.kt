@@ -21,7 +21,7 @@ enum class Service {
   // International
   CAINIAO,
   DHL_GER,
-  DHL_INT,
+  DHL,
   GLS,
   UPS,
   FPX,
@@ -80,7 +80,7 @@ fun getDeliveryService(service: Service): DeliveryService? {
   return when (service) {
     Service.CAINIAO -> CainiaoDeliveryService
     Service.DHL_GER -> DhlGerDeliveryService
-    Service.DHL_INT -> DhlDeliveryService
+    Service.DHL -> DhlDeliveryService
     Service.GLS -> GLSGlobalDeliveryService
     Service.UPS -> UPSDeliveryService
     Service.FPX -> FPXDeliveryService
