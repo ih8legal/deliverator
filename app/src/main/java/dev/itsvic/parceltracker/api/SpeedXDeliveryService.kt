@@ -31,8 +31,9 @@ object SpeedXDeliveryService : DeliveryService {
         try {
           service.getParcel(TrackRequest(listOf(trackingId), UUID.randomUUID().toString()))
         } catch (e: HttpException) {
-          // Only a client error means the tracking ID is unknown; server errors are transient.
-          if (e.code() in 400..499) throw ParcelNonExistentException() else throw e
+          // Only these codes establish an unknown tracking ID. Rate limiting (429), auth and
+          // server errors are transient and must propagate so the parcel is kept.
+          if (e.code() == 400 || e.code() == 404) throw ParcelNonExistentException() else throw e
         }
 
     val events = response.filter { it.eventCode != null }.map { it.toTrackEvent() }
