@@ -42,6 +42,7 @@ enum class Service {
   FOXPOST,
   GLS_HUNGARY,
   GLS_NETHERLANDS,
+  GLS_ITALY,
   HERMES,
   MAGYAR_POSTA,
   NOVA_POSHTA,
@@ -96,6 +97,7 @@ fun getDeliveryService(service: Service): DeliveryService? {
     Service.FOXPOST -> FoxpostDeliveryService
     Service.GLS_HUNGARY -> GLSHungaryDeliveryService
     Service.GLS_NETHERLANDS -> GLSNetherlandsDeliveryService
+    Service.GLS_ITALY -> GLSItalyDeliveryService
     Service.HERMES -> HermesDeliveryService
     Service.MAGYAR_POSTA -> MagyarPostaDeliveryService
     Service.NOVA_POSHTA -> NovaPostDeliveryService
