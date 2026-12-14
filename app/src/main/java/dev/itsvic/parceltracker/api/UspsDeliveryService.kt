@@ -10,6 +10,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import dev.itsvic.parceltracker.R
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
@@ -59,7 +60,11 @@ object UspsDeliveryService : DeliveryService {
     return parseParcelResponse(trackingId, fetchPlainHtml(trackingId))
   }
 
-  override suspend fun getParcel(context: Context, trackingId: String, postalCode: String?): Parcel {
+  override suspend fun getParcel(
+      context: Context,
+      trackingId: String,
+      postalCode: String?
+  ): Parcel {
     // tools.usps.com is behind Akamai Bot Manager, which serves a JS ("_abck") challenge to plain
     // HTTP clients, so the fast path can come back 200 but with no tracking card. Fall back to
     // rendering the page in a WebView (a real Chromium engine) that solves the challenge natively.
@@ -92,99 +97,120 @@ object UspsDeliveryService : DeliveryService {
   private suspend fun fetchRenderedHtml(context: Context, trackingId: String): String {
     return suspendCancellableCoroutine { cont ->
       val done = java.util.concurrent.atomic.AtomicBoolean(false)
+      val mainHandler = Handler(Looper.getMainLooper())
       var webViewRef: WebView? = null
+      // Two independent timers: the inactivity timer is reset whenever a page finishes without a
+      // tracking card, while the hard timeout is a deadline for the whole request and never reset.
+      var inactivityTimeout: Runnable? = null
+      var hardTimeout: Runnable? = null
+
       fun destroy() {
-        webViewRef?.let { wv -> wv.post { wv.destroy() } }
-        webViewRef = null
+        inactivityTimeout?.let { mainHandler.removeCallbacks(it) }
+        hardTimeout?.let { mainHandler.removeCallbacks(it) }
+        // Post through the main looper instead of WebView.post, which never runs for a WebView
+        // that was not attached to a window. Queued after the creation task, so a cancellation that
+        // races initialization still tears the view down.
+        mainHandler.post {
+          webViewRef?.destroy()
+          webViewRef = null
+        }
       }
       fun finish(html: String) {
-        if (done.compareAndSet(false, true) && !cont.isCancelled) {
-          cont.resume(html)
-          destroy()
-        }
+        if (done.compareAndSet(false, true) && !cont.isCancelled) cont.resume(html)
+        destroy()
       }
       fun finishWithError(e: Throwable) {
-        if (done.compareAndSet(false, true) && !cont.isCancelled) {
-          cont.resumeWithException(e)
-          destroy()
-        }
+        if (done.compareAndSet(false, true) && !cont.isCancelled) cont.resumeWithException(e)
+        destroy()
       }
+      inactivityTimeout = Runnable { finish("") }
+      hardTimeout = Runnable { finish("") }
 
-      Handler(Looper.getMainLooper()).post {
-        val webView = WebView(context.applicationContext)
-        webViewRef = webView
-        val mainHandler = Handler(Looper.getMainLooper())
-        cont.invokeOnCancellation { destroy() }
-        webView.settings.javaScriptEnabled = true
-        webView.settings.domStorageEnabled = true
-        webView.settings.userAgentString = USER_AGENT
-        webView.webViewClient =
-            object : WebViewClient() {
-              // Never touch third-party hosts (fonts, tag managers, analytics): answer them with
-              // an empty response so the page is still fully functional without the extra network.
-              override fun shouldInterceptRequest(
-                  view: WebView?,
-                  request: WebResourceRequest?,
-              ): WebResourceResponse? {
-                val host = request?.url?.host ?: return null
-                return if (host == "tools.usps.com" || host == "www.usps.com") null
-                else
-                    WebResourceResponse(
-                        "text/plain",
-                        "utf-8",
-                        java.io.ByteArrayInputStream(ByteArray(0)))
-              }
-
-              override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
-                if (request?.isForMainFrame != false) {
-                  finishWithError(RuntimeException(error?.description?.toString() ?: "WebView error"))
+      mainHandler.post {
+        if (done.get() || !cont.isActive) return@post
+        try {
+          val webView = WebView(context.applicationContext)
+          webViewRef = webView
+          webView.settings.javaScriptEnabled = true
+          webView.settings.domStorageEnabled = true
+          webView.settings.userAgentString = USER_AGENT
+          webView.webViewClient =
+              object : WebViewClient() {
+                // Never touch third-party hosts (fonts, tag managers, analytics): answer them with
+                // an empty response so the page is still fully functional without the extra
+                // network.
+                override fun shouldInterceptRequest(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                ): WebResourceResponse? {
+                  val host = request?.url?.host ?: return null
+                  return if (host == "tools.usps.com" || host == "www.usps.com") null
+                  else
+                      WebResourceResponse(
+                          "text/plain", "utf-8", java.io.ByteArrayInputStream(ByteArray(0)))
                 }
-              }
 
-              override fun onReceivedHttpError(
-                  view: WebView?,
-                  request: WebResourceRequest?,
-                  errorResponse: WebResourceResponse?,
-              ) {
-                if (request?.isForMainFrame != false) {
-                  finishWithError(RuntimeException("HTTP ${errorResponse?.statusCode}"))
+                override fun onReceivedError(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                    error: WebResourceError?,
+                ) {
+                  if (request?.isForMainFrame != false) {
+                    finishWithError(
+                        RuntimeException(error?.description?.toString() ?: "WebView error"))
+                  }
                 }
-              }
 
-              // Akamai redirects the page (interstitial -> challenge -> /tracking/...), each step
-              // being a full navigation that fires onPageFinished. Read the DOM once per finish and
-              // stop as soon as the tracking card appears. The package data is server-rendered, so
-              // no polling loop is needed - only an inactivity timeout in case nothing renders.
-              override fun onPageFinished(view: WebView?, url: String?) {
-                val wv = view ?: run { finish(""); return }
-                wv.evaluateJavascript(
-                    "(document.querySelector('.tb-step') || document.querySelector('.tracking-number')) !== null",
-                ) { hasCard ->
-                  if (hasCard == "true") {
-                    wv.evaluateJavascript("document.documentElement.outerHTML") {
-                      finish(decodeJsString(it))
-                    }
-                  } else {
-                    // No card on this page (yet). If no further page-finish follows shortly (i.e.
-                    // the redirects have stopped and this is a genuine "Tracking Not Available"
-                    // page), release with the empty result. A new onPageFinished cancels and
-                    // replaces this inactivity timeout.
+                override fun onReceivedHttpError(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                    errorResponse: WebResourceResponse?,
+                ) {
+                  if (request?.isForMainFrame != false) {
+                    finishWithError(RuntimeException("HTTP ${errorResponse?.statusCode}"))
+                  }
+                }
+
+                // Akamai redirects the page (interstitial -> challenge -> /tracking/...), each
+                // step being a full navigation that fires onPageFinished. Read the DOM once per
+                // finish and stop as soon as the tracking card appears. The package data is
+                // server-rendered, so no polling loop is needed - only an inactivity timeout in
+                // case nothing renders.
+                override fun onPageFinished(view: WebView?, url: String?) {
+                  val wv =
+                      view
+                          ?: run {
+                            finish("")
+                            return
+                          }
+                  wv.evaluateJavascript(
+                      "(document.querySelector('.tb-step') || document.querySelector('.tracking-number')) !== null",
+                  ) { hasCard ->
                     if (done.get()) return@evaluateJavascript
-                    mainHandler.removeCallbacksAndMessages(null)
-                    mainHandler.postDelayed({ finish("") }, INACTIVITY_TIMEOUT_MS)
+                    // Only the inactivity timer is touched below; the hard timeout stays armed.
+                    inactivityTimeout?.let { mainHandler.removeCallbacks(it) }
+                    if (hasCard == "true") {
+                      wv.evaluateJavascript("document.documentElement.outerHTML") {
+                        finish(decodeJsString(it))
+                      }
+                    } else {
+                      // No card on this page (yet). If no further page-finish follows shortly
+                      // (i.e. the redirects have stopped and this is a genuine "Tracking Not
+                      // Available" page), release with the empty result. A new onPageFinished
+                      // replaces this inactivity timeout.
+                      inactivityTimeout?.let { mainHandler.postDelayed(it, INACTIVITY_TIMEOUT_MS) }
+                    }
                   }
                 }
               }
-            }
-        try {
+          // Hard safety net: never hang the coroutine waiting on the WebView.
+          hardTimeout?.let { mainHandler.postDelayed(it, LOAD_TIMEOUT_MS) }
           webView.loadUrl(TRACKING_URL + trackingId)
         } catch (e: Throwable) {
           finishWithError(e)
         }
-
-        // Hard safety net: never hang the coroutine waiting on the WebView.
-        mainHandler.postDelayed({ finish("") }, LOAD_TIMEOUT_MS)
       }
+      cont.invokeOnCancellation { destroy() }
     }
   }
 
@@ -205,7 +231,8 @@ object UspsDeliveryService : DeliveryService {
     val history =
         steps.mapNotNull { element ->
           val description = element.selectFirst(".tb-status-detail")?.text()?.trim().orEmpty()
-          if (description.isEmpty() && element.selectFirst(".tb-status") == null) return@mapNotNull null
+          if (description.isEmpty() && element.selectFirst(".tb-status") == null)
+              return@mapNotNull null
           val location = element.selectFirst(".tb-location")?.text()?.trim().orEmpty()
           val dateText =
               element
@@ -241,7 +268,7 @@ object UspsDeliveryService : DeliveryService {
       LocalDateTime.parse(text, dateTimeFormatter)
     } catch (_: DateTimeParseException) {
       try {
-        LocalDateTime.parse(text, dateFormatter).toLocalDate().atStartOfDay()
+        LocalDate.parse(text, dateFormatter).atStartOfDay()
       } catch (_: DateTimeParseException) {
         null
       }
@@ -268,8 +295,8 @@ object UspsDeliveryService : DeliveryService {
           normalized.contains("notice left") ||
           normalized.contains("no access") -> Status.DeliveryFailure
 
-      normalized.contains("return to sender") ||
-          normalized.contains("returning to") -> Status.ReturningToSender
+      normalized.contains("return to sender") || normalized.contains("returning to") ->
+          Status.ReturningToSender
       normalized.contains("returned to sender") -> Status.ReturnedToSender
 
       normalized.contains("arriving late") || normalized.contains("delayed") -> Status.Delayed
@@ -278,7 +305,6 @@ object UspsDeliveryService : DeliveryService {
           normalized.contains("pre-shipment") ||
           normalized.contains("pre shipment") ||
           normalized.contains("awaiting item") ||
-          normalized.contains("accepted") ||
           normalized.contains("origin post is preparing") -> Status.Preadvice
 
       normalized.contains("customs") && normalized.contains("held") -> Status.CustomsHeld
@@ -290,6 +316,8 @@ object UspsDeliveryService : DeliveryService {
           normalized.contains("departed usps") ||
           normalized.contains("processed through") ||
           normalized.contains("in possession") ||
+          // Physical acceptance, e.g. "Accepted at USPS Origin Facility".
+          normalized.contains("accepted") ||
           normalized.contains("arriving on time") -> Status.InTransit
 
       else -> null

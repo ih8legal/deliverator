@@ -31,7 +31,7 @@
   <string name="parcel_history">包裹历史</string>
   <string name="parcel_name">姓名</string>
   <string name="postal_code">邮政编码</string>
-  <string name="postal_code_error_text">快递号码不能为空。</string>
+  <string name="postal_code_error_text">邮政编码不能为空。</string>
   <string name="property_delivery_time">交付于</string>
   <string name="property_eta">预计到达时间</string>
   <string name="property_weight">重量</string>
@@ -57,7 +57,7 @@
   <string name="service_nova_poshta">Nova Post</string>
   <string name="service_orlen_paczka">Orlen Paczka (Poland)</string>
   <string name="service_packeta" translatable="false">Packeta</string>
-  <string name="service_polish_post">发布帖子</string>
+  <string name="service_polish_post">波兰邮政</string>
   <string name="service_poste_italiane">Italian Post</string>
   <string name="service_postnord" translatable="false">PostNord</string>
   <string name="service_sameday_bg">Sameday Bulgaria</string>
@@ -89,7 +89,7 @@
   <string name="status_in_warehouse">到达仓库</string>
   <string name="status_lockerbox_accepted_parcel">已放入储物箱</string>
   <string name="status_network_failure">网络故障</string>
-  <string name="status_no_data">无时间</string>
+  <string name="status_no_data">暂无数据</string>
   <string name="status_out_for_delivery">派送中</string>
   <string name="status_picked_up">己取件</string>
   <string name="status_picked_up_by_courier">己由快递员取件</string>

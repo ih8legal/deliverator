@@ -23,9 +23,9 @@ object GLSNetherlandsDeliveryService : DeliveryService {
       listOf(
           TrackingUrlPattern(
               urlRegex =
-                  """https?://(?:www\.)?gls-info\.nl/tracking/ttlink\?\S*parcelNo=([A-Za-z0-9]+)"""
+                  """https?://(?:www\.)?gls-info\.nl/tracking/ttlink\?(?:\S*&)?parcelNo=([A-Za-z0-9]+)"""
                       .toRegex(RegexOption.IGNORE_CASE),
-              postalCodeRegex = """[?&]zipCode=([A-Za-z0-9]+)""".toRegex(RegexOption.IGNORE_CASE),
+              postalCodeRegex = """[?&]zipCode=([^&#\s]+)""".toRegex(RegexOption.IGNORE_CASE),
           ))
 
   override suspend fun getParcel(trackingId: String, postCode: String?): Parcel {

@@ -15,7 +15,7 @@ object SamedayRomaniaDeliveryService : SamedayDeliveryService("ro", R.string.ser
   override val trackingUrlPatterns: List<TrackingUrlPattern> =
       listOf(
           TrackingUrlPattern(
-              """https?://(?:www\.)?sameday\.ro/\S*[?#]awb=([A-Za-z0-9]+)"""
+              """https?://(?:www\.)?sameday\.ro/\S*(?:[?#&]|&amp;)awb=([A-Za-z0-9]+)"""
                   .toRegex(RegexOption.IGNORE_CASE)),
       )
 }
@@ -25,7 +25,7 @@ object SamedayHungaryDeliveryService : SamedayDeliveryService("hu", R.string.ser
   override val trackingUrlPatterns: List<TrackingUrlPattern> =
       listOf(
           TrackingUrlPattern(
-              """https?://(?:www\.)?sameday\.hu/\S*[?#]awb=([A-Za-z0-9]+)"""
+              """https?://(?:www\.)?sameday\.hu/\S*(?:[?#&]|&amp;)awb=([A-Za-z0-9]+)"""
                   .toRegex(RegexOption.IGNORE_CASE)),
       )
 }
@@ -35,7 +35,7 @@ object SamedayBulgariaDeliveryService : SamedayDeliveryService("bg", R.string.se
   override val trackingUrlPatterns: List<TrackingUrlPattern> =
       listOf(
           TrackingUrlPattern(
-              """https?://(?:www\.)?sameday\.bg/\S*[?#]awb=([A-Za-z0-9]+)"""
+              """https?://(?:www\.)?sameday\.bg/\S*(?:[?#&]|&amp;)awb=([A-Za-z0-9]+)"""
                   .toRegex(RegexOption.IGNORE_CASE)),
       )
 }

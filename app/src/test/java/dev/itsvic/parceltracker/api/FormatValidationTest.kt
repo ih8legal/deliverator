@@ -137,7 +137,7 @@ class FormatValidationTest {
     assertFalse(SpeedXDeliveryService.acceptsFormat("4PX00000000000000CN"))
     assertFalse(SpeedXDeliveryService.acceptsFormat("abc123"))
   }
-  
+
   @Test
   fun foxpost_FormatsReturnTrue() {
     assertTrue(FoxpostDeliveryService.acceptsFormat("CLFOX000000000000001"))

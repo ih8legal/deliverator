@@ -82,7 +82,10 @@ class MainActivity : ComponentActivity() {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) handleNotificationPermissionStuff()
 
     parcelToOpen = mutableIntStateOf(intent.getIntExtra("openParcel", -1))
-    addParcelIntent = mutableStateOf(resolveAddParcelIntent(intent))
+    // Only resolve the launching intent on a fresh start. After recreation (rotation, process
+    // death) it was already consumed, and resolving it again would replay the share flow.
+    addParcelIntent =
+        mutableStateOf(if (savedInstanceState == null) resolveAddParcelIntent(intent) else null)
 
     setContent {
       val parcelToOpen by parcelToOpen
@@ -108,7 +111,8 @@ class MainActivity : ComponentActivity() {
         Intent.ACTION_SEND -> {
           if (intent.type != "text/plain") null
           else {
-            val text = intent.getStringExtra(Intent.EXTRA_TEXT)
+            // EXTRA_TEXT may be a styled CharSequence (e.g. Spanned), not only a String.
+            val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
             val match = text?.let { parseSharedText(it) }
             AddParcelPage(match?.service, match?.trackingId, match?.postalCode)
           }
@@ -271,10 +275,11 @@ fun ParcelAppNavigation(parcelToOpen: Int, addParcelIntent: AddParcelPage?) {
                       dbParcel.service,
                   )
 
-              if (!demoMode) {
+              val latestEvent = apiParcel!!.history.firstOrNull()
+              if (!demoMode && latestEvent != null) {
                 // update parcel status
                 val zone = ZoneId.systemDefault()
-                val lastChange = apiParcel!!.history.first().time.atZone(zone).toInstant()
+                val lastChange = latestEvent.time.atZone(zone).toInstant()
                 val status = ParcelStatus(dbParcel.id, apiParcel!!.currentStatus, lastChange)
                 if (parcelWithStatus.status == null) {
                   db.parcelStatusDao().insert(status)

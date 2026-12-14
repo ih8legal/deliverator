@@ -164,4 +164,61 @@ class TrackingUrlParserTest {
   fun parseSharedText_returnsNullWhenNoUrlPresent() {
     assertNull(parseSharedText("no link in this message"))
   }
+
+  @Test
+  fun dhlParcelNl_parameterWithMatchingSuffixIsIgnored() {
+    assertNull(
+        parseTrackingUrl("https://my.dhlparcel.nl/go-track-trace?xpid=JVGL00000000000000000000"))
+  }
+
+  @Test
+  fun dhlParcelNl_parameterInLaterPositionParses() {
+    assertEquals(
+        TrackingUrlMatch(Service.DHL, "JVGL00000000000000000000"),
+        parseTrackingUrl(
+            "https://my.dhlparcel.nl/go-track-trace?lang=nl&pid=JVGL00000000000000000000"),
+    )
+  }
+
+  @Test
+  fun glsNetherlands_encodedPostalCodeIsDecodedAndNormalized() {
+    assertEquals(
+        TrackingUrlMatch(Service.GLS_NETHERLANDS, "00000000000000", "1234AB"),
+        parseTrackingUrl(
+            "https://www.gls-info.nl/tracking/ttlink?parcelNo=00000000000000&zipCode=1234%20AB"),
+    )
+    assertEquals(
+        TrackingUrlMatch(Service.GLS_NETHERLANDS, "00000000000000", "1234AB"),
+        parseTrackingUrl(
+            "https://www.gls-info.nl/tracking/ttlink?parcelNo=00000000000000&zipCode=1234+AB"),
+    )
+  }
+
+  @Test
+  fun inpost_longerNumberIsRejectedInsteadOfTruncated() {
+    assertNull(parseTrackingUrl("https://inpost.pl/en/tracking?number=1234567890123456789012345"))
+  }
+
+  @Test
+  fun inpost_numberFollowedByAnotherParameterParses() {
+    assertEquals(
+        TrackingUrlMatch(Service.INPOST, "123456789012345678901234"),
+        parseTrackingUrl("https://inpost.pl/en/tracking?number=123456789012345678901234&lang=en"),
+    )
+  }
+
+  @Test
+  fun sameday_htmlEscapedAmpersandBeforeAwbParses() {
+    assertEquals(
+        TrackingUrlMatch(Service.SAMEDAY_RO, "1234567890123"),
+        parseTrackingUrl("https://sameday.ro/status-colet/?lang=ro&amp;awb=1234567890123"),
+    )
+  }
+
+  @Test
+  fun overlongUrlIsRejected() {
+    assertNull(
+        parseTrackingUrl(
+            "https://www.ups.com/track?tracknum=1Z999AA10123456784&x=" + "a".repeat(3000)))
+  }
 }

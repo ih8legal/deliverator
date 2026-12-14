@@ -10,6 +10,7 @@ import java.time.ZoneId
 import java.util.UUID
 import okhttp3.Request
 import okhttp3.coroutines.executeAsync
+import retrofit2.HttpException
 import retrofit2.Retrofit
 import retrofit2.http.Body
 import retrofit2.http.POST
@@ -29,8 +30,9 @@ object SpeedXDeliveryService : DeliveryService {
     val response =
         try {
           service.getParcel(TrackRequest(listOf(trackingId), UUID.randomUUID().toString()))
-        } catch (_: Exception) {
-          throw ParcelNonExistentException()
+        } catch (e: HttpException) {
+          // Only a client error means the tracking ID is unknown; server errors are transient.
+          if (e.code() in 400..499) throw ParcelNonExistentException() else throw e
         }
 
     val events = response.filter { it.eventCode != null }.map { it.toTrackEvent() }
@@ -53,7 +55,8 @@ object SpeedXDeliveryService : DeliveryService {
   }
 
   internal fun sortEvents(events: List<TrackEvent>): List<TrackEvent> {
-    return events.sortedByDescending { it.localTs?.let(::parseLocalTs) ?: LocalDateTime.now() }
+    // Events with a missing or unparsable timestamp go last (the sort is stable).
+    return events.sortedByDescending { parseLocalTsOrNull(it.localTs) ?: LocalDateTime.MIN }
   }
 
   internal fun extractEvents(flight: String): List<TrackEvent>? {
@@ -128,11 +131,15 @@ object SpeedXDeliveryService : DeliveryService {
     }
   }
 
-  private fun parseLocalTs(localTs: String?): LocalDateTime {
+  private fun parseLocalTsOrNull(localTs: String?): LocalDateTime? {
     return localTs
         ?.let { runCatching { OffsetDateTime.parse(it) }.getOrNull() }
         ?.atZoneSameInstant(ZoneId.systemDefault())
-        ?.toLocalDateTime() ?: LocalDateTime.now()
+        ?.toLocalDateTime()
+  }
+
+  private fun parseLocalTs(localTs: String?): LocalDateTime {
+    return parseLocalTsOrNull(localTs) ?: LocalDateTime.now()
   }
 
   private fun TrackResponse.toTrackEvent(): TrackEvent {

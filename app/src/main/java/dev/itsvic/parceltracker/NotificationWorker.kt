@@ -47,7 +47,12 @@ class NotificationWorker(context: Context, params: WorkerParameters) :
               continue
             }
 
-        val lastChange = apiParcel.history.first().time.atZone(zone).toInstant()
+        val latestEvent = apiParcel.history.firstOrNull()
+        if (latestEvent == null) {
+          Log.d("NotificationWorker", "Parcel has no history events yet, skipping")
+          continue
+        }
+        val lastChange = latestEvent.time.atZone(zone).toInstant()
 
         when {
           oldStatus == null -> {
@@ -57,8 +62,7 @@ class NotificationWorker(context: Context, params: WorkerParameters) :
 
           oldStatus.lastChange != lastChange -> {
             Log.d("NotificationWorker", "Parcel has had updates since then, push a notification!")
-            applicationContext.sendNotification(
-                parcel, apiParcel.currentStatus, apiParcel.history.first())
+            applicationContext.sendNotification(parcel, apiParcel.currentStatus, latestEvent)
             statusDao.update(ParcelStatus(parcel.id, apiParcel.currentStatus, lastChange))
           }
 

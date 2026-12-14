@@ -25,7 +25,7 @@ object PostNLDeliveryService : DeliveryService {
                   """https?://jouw\.postnl\.nl/track-and-trace/([A-Za-z0-9]+)-"""
                       .toRegex(RegexOption.IGNORE_CASE),
               postalCodeRegex =
-                  """track-and-trace/[A-Za-z0-9]+-[A-Za-z]{2}-([A-Za-z0-9]+)"""
+                  """track-and-trace/[A-Za-z0-9]+-[A-Za-z]{2}-([^/?&#\s]+)"""
                       .toRegex(RegexOption.IGNORE_CASE),
           ))
 

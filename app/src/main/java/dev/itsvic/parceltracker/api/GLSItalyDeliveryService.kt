@@ -49,10 +49,12 @@ object GLSItalyDeliveryService : DeliveryService {
               Html.fromHtml(item.evtDscr, Html.FROM_HTML_MODE_LEGACY).toString(),
               LocalDateTime.parse("${item.date}T${item.time}", DateTimeFormatter.ISO_DATE_TIME),
               when {
-                item.address.countryName == null && item.address.city.isNotEmpty() -> item.address.city
+                item.address.countryName == null && item.address.city.isNotEmpty() ->
+                    item.address.city
                 item.address.countryName != null && item.address.city.isNotEmpty() ->
                     "${item.address.city}, ${item.address.countryName}"
-                item.address.countryName != null && item.address.city.isEmpty() -> item.address.countryName
+                item.address.countryName != null && item.address.city.isEmpty() ->
+                    item.address.countryName
                 else -> ""
               },
           )
@@ -61,7 +63,8 @@ object GLSItalyDeliveryService : DeliveryService {
     val status =
         when (resp.progressBar.statusInfo) {
           "PREADVICE" -> Status.Preadvice
-          "INPICKUP", "INTRANSIT" -> Status.InTransit
+          "INPICKUP",
+          "INTRANSIT" -> Status.InTransit
           "INWAREHOUSE" -> Status.InWarehouse
           "INDELIVERY" -> Status.OutForDelivery
           "DELIVEREDPS" -> Status.AwaitingPickup
@@ -70,9 +73,7 @@ object GLSItalyDeliveryService : DeliveryService {
         }
 
     val properties = mutableMapOf<Int, String>()
-    resp.infos?.forEach {
-      if (it.type == "WEIGHT") properties[R.string.property_weight] = it.value
-    }
+    resp.infos?.forEach { if (it.type == "WEIGHT") properties[R.string.property_weight] = it.value }
 
     resp.arrivalTime?.let {
       val type =

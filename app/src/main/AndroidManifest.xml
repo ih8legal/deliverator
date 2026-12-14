@@ -55,6 +55,12 @@
                 <data android:scheme="https" android:host="www.inpost.pl" />
                 <data android:scheme="https" android:host="jouw.postnl.nl" />
                 <data android:scheme="https" android:host="emonitoring.poczta-polska.pl" />
+                <data android:scheme="https" android:host="sameday.ro" />
+                <data android:scheme="https" android:host="www.sameday.ro" />
+                <data android:scheme="https" android:host="sameday.hu" />
+                <data android:scheme="https" android:host="www.sameday.hu" />
+                <data android:scheme="https" android:host="sameday.bg" />
+                <data android:scheme="https" android:host="www.sameday.bg" />
             </intent-filter>
         </activity>
 

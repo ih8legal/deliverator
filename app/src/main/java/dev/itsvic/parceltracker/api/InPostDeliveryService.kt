@@ -23,7 +23,7 @@ object InPostDeliveryService : DeliveryService {
   override val trackingUrlPatterns: List<TrackingUrlPattern> =
       listOf(
           TrackingUrlPattern(
-              """https?://(?:www\.)?inpost\.pl/\S*[?&]number=(\d{24})"""
+              """https?://(?:www\.)?inpost\.pl/\S*[?&]number=(\d{24})(?=[&#]|$)"""
                   .toRegex(RegexOption.IGNORE_CASE)))
 
   private const val BASE_URL = "https://api-shipx-pl.easypack24.net/v1/"

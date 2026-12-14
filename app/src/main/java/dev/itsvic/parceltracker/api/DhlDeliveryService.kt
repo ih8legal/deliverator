@@ -28,7 +28,7 @@ object DhlDeliveryService : DeliveryService {
   override val trackingUrlPatterns: List<TrackingUrlPattern> =
       listOf(
           TrackingUrlPattern(
-              """https?://my\.dhlparcel\.nl/go-track-trace\?\S*pid=([A-Za-z0-9]+)"""
+              """https?://my\.dhlparcel\.nl/go-track-trace\?(?:\S*&)?pid=([A-Za-z0-9]+)"""
                   .toRegex(RegexOption.IGNORE_CASE)))
 
   override fun acceptsFormat(trackingId: String): Boolean {
