@@ -59,6 +59,7 @@ enum class Service {
   ORLEN_PACZKA,
   COLISSIMO,
   CHRONOPOST,
+  CZECH_POST,
 
   // Asia
   EKART,
@@ -111,6 +112,7 @@ fun getDeliveryService(service: Service): DeliveryService? {
     Service.ORLEN_PACZKA -> OrlenPaczkaDeliveryService
     Service.COLISSIMO -> ColissimoDeliveryService
     Service.CHRONOPOST -> ChronopostDeliveryService
+    Service.CZECH_POST -> CzechPostDeliveryService
 
     Service.EKART -> EKartDeliveryService
     Service.SPX_TH -> SPXThailandDeliveryService
