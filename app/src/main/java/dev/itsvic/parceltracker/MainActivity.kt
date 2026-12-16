@@ -87,11 +87,16 @@ class MainActivity : ComponentActivity() {
     // pending (not yet consumed by navigation) is carried over through the saved state instead.
     val fresh = savedInstanceState == null
     parcelToOpen = mutableIntStateOf(if (fresh) intent.getIntExtra("openParcel", -1) else -1)
-    if (fresh) forwardUnmatchedLink(intent)
     addParcelIntent =
         mutableStateOf(
             if (fresh) resolveAddParcelIntent(intent)
             else restorePendingAddParcel(savedInstanceState))
+    // A cold start just to open a non-tracking link: hand it to the browser and don't linger on
+    // the home screen behind it.
+    if (fresh && forwardUnmatchedLink(intent)) {
+      finish()
+      return
+    }
 
     setContent {
       val parcelToOpen by parcelToOpen
@@ -168,17 +173,21 @@ class MainActivity : ComponentActivity() {
 
   // The manifest claims whole hosts, so some VIEW links will not be tracking links. Hand those
   // back to a browser rather than showing an empty Add Parcel form.
-  private fun forwardUnmatchedLink(intent: Intent) {
-    if (intent.action != Intent.ACTION_VIEW) return
-    val data = intent.data ?: return
-    if (parseTrackingUrl(data.toString()) != null) return
-    try {
+  // Returns true when the link was handed off to a browser.
+  private fun forwardUnmatchedLink(intent: Intent): Boolean {
+    if (intent.action != Intent.ACTION_VIEW) return false
+    val data = intent.data ?: return false
+    if (parseTrackingUrl(data.toString()) != null) return false
+    return try {
       val browse =
           Intent(Intent.ACTION_VIEW, data).apply {
             selector = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_BROWSER)
           }
       startActivity(browse)
-    } catch (_: ActivityNotFoundException) {}
+      true
+    } catch (_: ActivityNotFoundException) {
+      false
+    }
   }
 
   @RequiresApi(Build.VERSION_CODES.TIRAMISU)
