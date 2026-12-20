@@ -88,7 +88,10 @@ class MainActivity : ComponentActivity() {
     // handled, and acting on it again would replay a notification or share. A share that is still
     // pending (not yet consumed by navigation) is carried over through the saved state instead.
     val fresh = savedInstanceState == null
-    parcelToOpen = mutableIntStateOf(if (fresh) intent.getIntExtra("openParcel", -1) else -1)
+    parcelToOpen =
+        mutableIntStateOf(
+            if (fresh) intent.getIntExtra("openParcel", -1)
+            else savedInstanceState.getInt("pendingOpenParcel", -1))
     addParcelIntent =
         mutableStateOf(
             if (fresh) resolveAddParcelIntent(intent)
@@ -151,6 +154,8 @@ class MainActivity : ComponentActivity() {
 
   override fun onSaveInstanceState(outState: Bundle) {
     super.onSaveInstanceState(outState)
+    // A notification's parcel that navigation has not opened yet (-1 once consumed).
+    outState.putInt("pendingOpenParcel", parcelToOpen.intValue)
     // Keep a share that navigation has not consumed yet; consumed ones are null and not saved.
     addParcelIntent.value?.let {
       outState.putBoolean("pendingAddParcel", true)
@@ -173,12 +178,37 @@ class MainActivity : ComponentActivity() {
     )
   }
 
+  // Must match the hosts of the VIEW intent filter in AndroidManifest.xml.
+  private val claimedLinkHosts =
+      setOf(
+          "emonitoring.poczta-polska.pl",
+          "gls-group.com",
+          "gls-group.eu",
+          "inpost.pl",
+          "jouw.postnl.nl",
+          "my.dhlparcel.nl",
+          "sameday.bg",
+          "sameday.hu",
+          "sameday.ro",
+          "www.gls-group.com",
+          "www.gls-group.eu",
+          "www.gls-info.nl",
+          "www.inpost.pl",
+          "www.sameday.bg",
+          "www.sameday.hu",
+          "www.sameday.ro",
+          "www.ups.com",
+      )
+
   // The manifest claims whole hosts, so some VIEW links will not be tracking links. Hand those
   // back to a browser rather than showing an empty Add Parcel form.
   // Returns true when the link was handed off to a browser.
   private fun forwardUnmatchedLink(intent: Intent): Boolean {
     if (intent.action != Intent.ACTION_VIEW) return false
     val data = intent.data ?: return false
+    // Only links on the courier hosts this app claims; anything else another app hands us
+    // explicitly is not forwarded.
+    if (data.scheme != "https" || data.host?.lowercase() !in claimedLinkHosts) return false
     if (parseTrackingUrl(data.toString()) != null) return false
     return try {
       val browse =
@@ -248,6 +278,8 @@ fun ParcelAppNavigation(parcelToOpen: Int, addParcelIntent: AddParcelPage?) {
   LaunchedEffect(parcelToOpen) {
     if (parcelToOpen != -1) {
       navController.navigate(route = ParcelPage(parcelToOpen)) { popUpTo(HomePage) }
+      // Consumed: do not replay it after a later recreation.
+      MainActivity.parcelToOpen.intValue = -1
     }
   }
 
@@ -303,11 +335,14 @@ fun ParcelAppNavigation(parcelToOpen: Int, addParcelIntent: AddParcelPage?) {
       val dbHistory: List<dev.itsvic.parceltracker.db.ParcelHistoryItem> by
           db.parcelHistoryDao().getAllById(route.parcelDbId).collectAsState(listOf())
       var apiParcel: APIParcel? by remember { mutableStateOf(null) }
+      // True only when apiParcel holds real carrier data, not an error placeholder.
+      var fetchSucceeded by remember { mutableStateOf(false) }
       val networkFailureDetail = stringResource(R.string.network_failure_detail)
       val parcelDoesntExistDetail = stringResource(R.string.parcel_doesnt_exist_detail)
       val noApiKeyProvided = stringResource(R.string.error_no_api_key_provided)
       val jsonConversionError = stringResource(R.string.error_json_conversion)
       val unexpectedErrorDetail = stringResource(R.string.error_unexpected_detail)
+      val archiveNeedsRefresh = stringResource(R.string.archive_needs_refresh)
 
       val dbParcel = parcelWithStatus?.parcel
 
@@ -329,6 +364,7 @@ fun ParcelAppNavigation(parcelToOpen: Int, addParcelIntent: AddParcelPage?) {
                       dbParcel.postalCode,
                       dbParcel.service,
                   )
+              fetchSucceeded = true
 
               val latestEvent = apiParcel!!.history.firstOrNull()
               if (!demoMode && latestEvent != null) {
@@ -418,6 +454,13 @@ fun ParcelAppNavigation(parcelToOpen: Int, addParcelIntent: AddParcelPage?) {
                   Toast.makeText(context, demoModeActionBlock, Toast.LENGTH_SHORT).show()
                   return@ParcelView
                 }
+                // Archiving replaces the saved history, so never do it with an error placeholder
+                // from a failed lookup.
+                val snapshot = apiParcel
+                if (!fetchSucceeded || snapshot == null) {
+                  Toast.makeText(context, archiveNeedsRefresh, Toast.LENGTH_LONG).show()
+                  return@ParcelView
+                }
                 scope.launch(Dispatchers.IO) {
                   // One transaction: an archived parcel is never refetched, so it must not end
                   // up archived without its history.
@@ -427,7 +470,7 @@ fun ParcelAppNavigation(parcelToOpen: Int, addParcelIntent: AddParcelPage?) {
                     db.parcelHistoryDao().deleteByParcelId(ParcelId(dbParcel.id))
                     db.parcelHistoryDao()
                         .insert(
-                            apiParcel!!.history.map {
+                            snapshot.history.map {
                               dev.itsvic.parceltracker.db.ParcelHistoryItem(
                                   description = it.description,
                                   location = it.location,

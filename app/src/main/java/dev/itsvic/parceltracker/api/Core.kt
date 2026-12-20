@@ -134,6 +134,8 @@ internal val api_client =
     OkHttpClient.Builder()
         .addInterceptor(
             HttpLoggingInterceptor { Log.d("OkHttp", it) }
+                // Keep issued tokens out of debug logs.
+                .apply { redactHeader("api_key") }
                 .setLevel(
                     if (BuildConfig.DEBUG) HttpLoggingInterceptor.Level.BODY
                     else HttpLoggingInterceptor.Level.BASIC))
