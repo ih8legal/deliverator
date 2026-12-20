@@ -90,8 +90,12 @@ fun HomeView(
 
   // Multi-select (upstream #195): long press a parcel to start selecting.
   var selectedIds by rememberSaveable { mutableStateOf(listOf<Int>()) }
-  // Drop selections for parcels that are gone (deleted, or filtered out by search).
+  // Drop selections for parcels that are no longer shown (deleted, or filtered out by search),
+  // so they do not come back when the search is cleared.
   val visibleIds = shownParcels.map { it.parcel.id }.toSet()
+  LaunchedEffect(visibleIds) {
+    if (selectedIds.any { it !in visibleIds }) selectedIds = selectedIds.filter { it in visibleIds }
+  }
   val selection = selectedIds.filter { it in visibleIds }
   val selecting = selection.isNotEmpty()
   fun toggle(id: Int) {
