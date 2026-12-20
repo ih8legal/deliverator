@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.itsvic.parceltracker.ui.views
 
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,6 +18,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -29,7 +35,10 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -48,8 +57,10 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import dev.itsvic.parceltracker.AMOLED_BLACK
 import dev.itsvic.parceltracker.BuildConfig
+import dev.itsvic.parceltracker.DATE_FORMAT
 import dev.itsvic.parceltracker.DEMO_MODE
 import dev.itsvic.parceltracker.DHL_API_KEY
+import dev.itsvic.parceltracker.DateFormatOption
 import dev.itsvic.parceltracker.R
 import dev.itsvic.parceltracker.UNMETERED_ONLY
 import dev.itsvic.parceltracker.api.ParcelHistoryItem
@@ -57,12 +68,18 @@ import dev.itsvic.parceltracker.api.Service
 import dev.itsvic.parceltracker.api.Status
 import dev.itsvic.parceltracker.dataStore
 import dev.itsvic.parceltracker.db.Parcel
+import dev.itsvic.parceltracker.db.backupScope
+import dev.itsvic.parceltracker.db.exportParcels
+import dev.itsvic.parceltracker.db.importParcels
 import dev.itsvic.parceltracker.enqueueNotificationWorker
 import dev.itsvic.parceltracker.sendNotification
 import dev.itsvic.parceltracker.ui.components.LogcatButton
 import dev.itsvic.parceltracker.ui.theme.ParcelTrackerTheme
 import java.time.LocalDateTime
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -74,7 +91,89 @@ fun SettingsView(
   val demoMode = preferences[DEMO_MODE] == true
   val unmeteredOnly = preferences[UNMETERED_ONLY] == true
   val amoledBlack = preferences[AMOLED_BLACK] == true
+  val dateFormat = DateFormatOption.fromKey(preferences[DATE_FORMAT])
+  var dateFormatMenuOpen by remember { mutableStateOf(false) }
+
+  // Each option is shown as an example of what it looks like, so it needs no translation.
+  val sampleTime = remember { LocalDateTime.now() }
+  @Composable
+  fun dateFormatLabel(option: DateFormatOption): String =
+      if (option == DateFormatOption.SYSTEM)
+          stringResource(R.string.date_format_system, sampleTime.format(option.formatter()))
+      else sampleTime.format(option.formatter())
   val coroutineScope = rememberCoroutineScope()
+
+  // Backup (upstream #206, #242)
+  // Backup work runs in backupScope, not the screen's scope, so rotating or leaving Settings does
+  // not cancel it; results are shown with the application context.
+  val appContext = context.applicationContext
+  val exportLauncher =
+      rememberLauncherForActivityResult(
+          ActivityResultContracts.CreateDocument("application/json")) { uri ->
+            if (uri == null) return@rememberLauncherForActivityResult
+            backupScope.launch {
+              val ok =
+                  try {
+                    val json = exportParcels()
+                    appContext.contentResolver.openOutputStream(uri, "wt")!!.use {
+                      it.write(json.toByteArray())
+                    }
+                    true
+                  } catch (e: CancellationException) {
+                    throw e
+                  } catch (e: Exception) {
+                    false
+                  }
+              withContext(Dispatchers.Main) {
+                Toast.makeText(
+                        appContext,
+                        if (ok) R.string.backup_export_done else R.string.backup_export_failed,
+                        Toast.LENGTH_SHORT)
+                    .show()
+              }
+            }
+          }
+  val importLauncher =
+      rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        backupScope.launch {
+          val result =
+              try {
+                val json =
+                    appContext.contentResolver.openInputStream(uri)!!.use {
+                      it.readBytes().decodeToString()
+                    }
+                importParcels(json)
+              } catch (e: CancellationException) {
+                throw e
+              } catch (e: Exception) {
+                null
+              }
+          val res = appContext.resources
+          val message =
+              if (result == null) appContext.getString(R.string.backup_import_failed)
+              else
+                  listOfNotNull(
+                          res.getQuantityString(
+                              R.plurals.backup_imported_count, result.imported, result.imported),
+                          result.skipped
+                              .takeIf { it > 0 }
+                              ?.let {
+                                res.getQuantityString(R.plurals.backup_skipped_count, it, it)
+                              },
+                          // Tell the user before they discard the file.
+                          result.incomplete
+                              .takeIf { it > 0 }
+                              ?.let {
+                                res.getQuantityString(R.plurals.backup_incomplete_count, it, it)
+                              },
+                      )
+                      .joinToString(" ")
+          withContext(Dispatchers.Main) {
+            Toast.makeText(appContext, message, Toast.LENGTH_LONG).show()
+          }
+        }
+      }
   val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
   val dhlApiKey = preferences[DHL_API_KEY] ?: ""
@@ -138,6 +237,59 @@ fun SettingsView(
               style = MaterialTheme.typography.bodyMedium)
         }
         SettingsSwitch(checked = amoledBlack, onCheckedChange = { setValue(AMOLED_BLACK, it) })
+      }
+
+      Box {
+        Column(
+            modifier =
+                Modifier.clickable { dateFormatMenuOpen = true }
+                    .padding(16.dp, 12.dp)
+                    .fillMaxWidth()) {
+              Text(stringResource(R.string.date_format_setting))
+              Text(dateFormatLabel(dateFormat), style = MaterialTheme.typography.bodyMedium)
+            }
+        DropdownMenu(
+            expanded = dateFormatMenuOpen,
+            onDismissRequest = { dateFormatMenuOpen = false },
+        ) {
+          DateFormatOption.entries.forEach { option ->
+            DropdownMenuItem(
+                text = { Text(dateFormatLabel(option)) },
+                onClick = {
+                  dateFormatMenuOpen = false
+                  setValue(DATE_FORMAT, option.key)
+                },
+            )
+          }
+        }
+      }
+
+      Text(
+          stringResource(R.string.settings_backup),
+          modifier = Modifier.padding(16.dp, 16.dp, 16.dp, 2.dp),
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+      Row(
+          modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        FilledTonalButton(
+            onClick = { exportLauncher.launch("deliveries-backup.json") },
+            modifier = Modifier.weight(1f)) {
+              Text(stringResource(R.string.backup_export))
+            }
+        FilledTonalButton(
+            onClick = {
+              // Demo mode must not touch real parcels.
+              if (demoMode)
+                  Toast.makeText(context, R.string.demo_mode_action_block, Toast.LENGTH_SHORT)
+                      .show()
+              else importLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+            },
+            modifier = Modifier.weight(1f)) {
+              Text(stringResource(R.string.backup_import))
+            }
       }
 
       Text(

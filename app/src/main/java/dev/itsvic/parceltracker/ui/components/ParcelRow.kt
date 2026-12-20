@@ -2,7 +2,7 @@
 package dev.itsvic.parceltracker.ui.components
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.PreviewLightDark
@@ -31,9 +32,20 @@ import dev.itsvic.parceltracker.db.Parcel
 import dev.itsvic.parceltracker.ui.theme.ParcelTrackerTheme
 
 @Composable
-fun ParcelRow(parcel: Parcel, status: Status?, onClick: () -> Unit) {
+fun ParcelRow(
+    parcel: Parcel,
+    status: Status?,
+    selected: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
+    onClick: () -> Unit,
+) {
   Row(
-      modifier = Modifier.clickable(onClick = onClick).fillMaxWidth().padding(16.dp, 12.dp),
+      modifier =
+          Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)
+              .background(
+                  if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+              .fillMaxWidth()
+              .padding(16.dp, 12.dp),
       horizontalArrangement = Arrangement.spacedBy(16.dp),
       verticalAlignment = Alignment.CenterVertically) {
         if (status != null)

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <plurals name="backup_imported_count">
+    <item quantity="one">Imported %d parcel.</item>
+    <item quantity="other">Imported %d parcels.</item>
+  </plurals>
+  <plurals name="backup_incomplete_count">
+    <item quantity="one">%d archived parcel had unreadable history and was restored without some of it; keep the backup file.</item>
+    <item quantity="other">%d archived parcels had unreadable history and were restored without some of it; keep the backup file.</item>
+  </plurals>
+  <plurals name="backup_skipped_count">
+    <item quantity="one">Skipped %d that is already tracked or not supported.</item>
+    <item quantity="other">Skipped %d that are already tracked or not supported.</item>
+  </plurals>
+  <plurals name="archive_failed_count">
+    <item quantity="one">%d parcel could not be archived because it could not be refreshed.</item>
+    <item quantity="other">%d parcels could not be archived because they could not be refreshed.</item>
+  </plurals>
+  <plurals name="delete_parcels_title">
+    <item quantity="one">Delete %d parcel?</item>
+    <item quantity="other">Delete %d parcels?</item>
+  </plurals>
+  <plurals name="selected_count">
+    <item quantity="one">%d selected</item>
+    <item quantity="other">%d selected</item>
+  </plurals>
+</resources>

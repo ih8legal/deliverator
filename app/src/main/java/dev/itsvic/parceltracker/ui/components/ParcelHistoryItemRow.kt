@@ -11,6 +11,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.PreviewLightDark
@@ -22,13 +23,18 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
+/** Formatter for parcel history times, set from the date format setting. */
+val LocalHistoryTimeFormatter = staticCompositionLocalOf {
+  DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT)
+}
+
 @Composable
 fun ParcelHistoryItemRow(item: ParcelHistoryItem) {
   Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
     SelectionContainer { Text(item.description, color = MaterialTheme.colorScheme.onBackground) }
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
       Text(
-          item.time.format(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT)),
+          item.time.format(LocalHistoryTimeFormatter.current),
           fontSize = 13.sp,
           lineHeight = 19.5f.sp,
           color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -27,6 +27,9 @@ interface ParcelHistoryDao {
   @Query("SELECT * FROM parcelhistoryitem WHERE parcelId=:id")
   fun getAllById(id: Int): Flow<List<ParcelHistoryItem>>
 
+  @Query("SELECT * FROM parcelhistoryitem WHERE parcelId=:id")
+  suspend fun getAllByIdAsync(id: Int): List<ParcelHistoryItem>
+
   @Insert suspend fun insert(items: List<ParcelHistoryItem>)
 
   @Delete(entity = ParcelHistoryItem::class) suspend fun deleteByParcelId(parcelId: ParcelId)

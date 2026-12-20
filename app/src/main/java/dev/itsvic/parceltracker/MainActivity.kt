@@ -5,6 +5,7 @@ import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
@@ -26,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.MutableState
@@ -63,8 +65,12 @@ import dev.itsvic.parceltracker.db.Parcel
 import dev.itsvic.parceltracker.db.ParcelId
 import dev.itsvic.parceltracker.db.ParcelStatus
 import dev.itsvic.parceltracker.db.ParcelWithStatus
+import dev.itsvic.parceltracker.db.archiveParcel
 import dev.itsvic.parceltracker.db.deleteParcel
 import dev.itsvic.parceltracker.db.demoModeParcels
+import dev.itsvic.parceltracker.db.isDuplicateOf
+import dev.itsvic.parceltracker.db.parcelWriteMutex
+import dev.itsvic.parceltracker.ui.components.LocalHistoryTimeFormatter
 import dev.itsvic.parceltracker.ui.theme.ParcelTrackerTheme
 import dev.itsvic.parceltracker.ui.views.AddEditParcelView
 import dev.itsvic.parceltracker.ui.views.HomeView
@@ -72,10 +78,10 @@ import dev.itsvic.parceltracker.ui.views.ParcelView
 import dev.itsvic.parceltracker.ui.views.SettingsView
 import java.time.LocalDateTime
 import java.time.ZoneId
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -114,9 +120,13 @@ class MainActivity : ComponentActivity() {
 
       val preferences by dataStore.data.collectAsState(emptyPreferences())
       ParcelTrackerTheme(amoledBlack = preferences[AMOLED_BLACK] == true) {
-        Box(modifier = Modifier.background(color = MaterialTheme.colorScheme.background)) {
-          ParcelAppNavigation(parcelToOpen, addParcelIntent)
-        }
+        CompositionLocalProvider(
+            LocalHistoryTimeFormatter provides
+                DateFormatOption.fromKey(preferences[DATE_FORMAT]).formatter()) {
+              Box(modifier = Modifier.background(color = MaterialTheme.colorScheme.background)) {
+                ParcelAppNavigation(parcelToOpen, addParcelIntent)
+              }
+            }
       }
     }
   }
@@ -281,6 +291,7 @@ fun ParcelAppNavigation(parcelToOpen: Int, addParcelIntent: AddParcelPage?) {
   val demoMode = preferences[DEMO_MODE] == true
   val demoModeActionBlock = stringResource(R.string.demo_mode_action_block)
   val duplicateParcelText = stringResource(R.string.duplicate_parcel_error_text)
+  val archiveNeedsUnmetered = stringResource(R.string.archive_needs_unmetered)
 
   LaunchedEffect(parcelToOpen) {
     if (parcelToOpen != -1) {
@@ -342,6 +353,64 @@ fun ParcelAppNavigation(parcelToOpen: Int, addParcelIntent: AddParcelPage?) {
           onNavigateToAddParcel = { navController.navigate(route = AddParcelPage()) },
           onNavigateToParcel = { navController.navigate(route = ParcelPage(it.id)) },
           onNavigateToSettings = { navController.navigate(route = SettingsPage) },
+          onDeleteParcels = { selected ->
+            if (demoMode) {
+              Toast.makeText(context, demoModeActionBlock, Toast.LENGTH_SHORT).show()
+              return@HomeView
+            }
+            scope.launch(Dispatchers.IO) { selected.forEach { deleteParcel(it) } }
+          },
+          onArchiveParcels = { selected ->
+            if (demoMode) {
+              Toast.makeText(context, demoModeActionBlock, Toast.LENGTH_SHORT).show()
+              return@HomeView
+            }
+            // Archiving stores the full history, so each parcel is fetched first. Parcels that
+            // cannot be fetched are left as they are.
+            scope.launch(Dispatchers.IO) {
+              // Honour "update only on unmetered networks" for these lookups too.
+              val unmeteredOnly = context.dataStore.data.first()[UNMETERED_ONLY] == true
+              val connectivity = context.getSystemService(ConnectivityManager::class.java)
+              if (unmeteredOnly && connectivity?.isActiveNetworkMetered != false) {
+                withContext(Dispatchers.Main) {
+                  Toast.makeText(context, archiveNeedsUnmetered, Toast.LENGTH_LONG).show()
+                }
+                return@launch
+              }
+              var failed = 0
+              selected
+                  .filter { !it.isArchived }
+                  .forEach { parcel ->
+                    try {
+                      val api =
+                          context.getParcel(parcel.parcelId, parcel.postalCode, parcel.service)
+                      val lastChange =
+                          api.history
+                              .firstOrNull()
+                              ?.time
+                              ?.atZone(ZoneId.systemDefault())
+                              ?.toInstant()
+                      // False when the parcel was deleted or edited while it was being fetched.
+                      if (!archiveParcel(parcel, api.history, api.currentStatus, lastChange))
+                          failed++
+                    } catch (e: CancellationException) {
+                      throw e
+                    } catch (e: Exception) {
+                      Log.w("MainActivity", "Could not archive ${parcel.id}", e)
+                      failed++
+                    }
+                  }
+              if (failed > 0)
+                  withContext(Dispatchers.Main) {
+                    Toast.makeText(
+                            context,
+                            context.resources.getQuantityString(
+                                R.plurals.archive_failed_count, failed, failed),
+                            Toast.LENGTH_LONG)
+                        .show()
+                  }
+            }
+          },
       )
     }
 
@@ -484,23 +553,13 @@ fun ParcelAppNavigation(parcelToOpen: Int, addParcelIntent: AddParcelPage?) {
                   return@ParcelView
                 }
                 scope.launch(Dispatchers.IO) {
-                  // One transaction: an archived parcel is never refetched, so it must not end
-                  // up archived without its history.
-                  db.withTransaction {
-                    db.parcelDao().update(dbParcel.copy(isArchived = true))
-                    // Replace, never append, any archived history left from an earlier archival.
-                    db.parcelHistoryDao().deleteByParcelId(ParcelId(dbParcel.id))
-                    db.parcelHistoryDao()
-                        .insert(
-                            snapshot.history.map {
-                              dev.itsvic.parceltracker.db.ParcelHistoryItem(
-                                  description = it.description,
-                                  location = it.location,
-                                  time = it.time,
-                                  parcelId = dbParcel.id,
-                              )
-                            })
-                  }
+                  val lastChange =
+                      snapshot.history
+                          .firstOrNull()
+                          ?.time
+                          ?.atZone(ZoneId.systemDefault())
+                          ?.toInstant()
+                  archiveParcel(dbParcel, snapshot.history, snapshot.currentStatus, lastChange)
                 }
               },
               onArchivePromptDismissal = {
@@ -535,7 +594,7 @@ fun ParcelAppNavigation(parcelToOpen: Int, addParcelIntent: AddParcelPage?) {
               // Check duplicates again at commit time: the form's list may not have loaded yet,
               // and two quick saves must not both pass.
               val id =
-                  parcelSaveMutex.withLock {
+                  parcelWriteMutex.withLock {
                     if (isDuplicateParcel(it)) null else db.parcelDao().insert(it)
                   }
               if (id == null) {
@@ -594,7 +653,7 @@ fun ParcelAppNavigation(parcelToOpen: Int, addParcelIntent: AddParcelPage?) {
                           archivePromptDismissed = parcel.archivePromptDismissed,
                       )
                   else it
-              val duplicate = parcelSaveMutex.withLock { isDuplicateParcel(it) }
+              val duplicate = parcelWriteMutex.withLock { isDuplicateParcel(it) }
               if (duplicate) {
                 withContext(Dispatchers.Main) {
                   Toast.makeText(context, duplicateParcelText, Toast.LENGTH_SHORT).show()
@@ -614,14 +673,6 @@ fun ParcelAppNavigation(parcelToOpen: Int, addParcelIntent: AddParcelPage?) {
   }
 }
 
-private val parcelSaveMutex = Mutex()
-
 /** True when another saved parcel has the same carrier and tracking ID (upstream #220). */
-private suspend fun isDuplicateParcel(parcel: Parcel): Boolean {
-  val id = parcel.parcelId.filterNot { it.isWhitespace() }
-  return ParcelApplication.db.parcelDao().getAll().first().any {
-    it.id != parcel.id &&
-        it.service == parcel.service &&
-        it.parcelId.filterNot { c -> c.isWhitespace() }.equals(id, ignoreCase = true)
-  }
-}
+private suspend fun isDuplicateParcel(parcel: Parcel): Boolean =
+    isDuplicateOf(parcel, ParcelApplication.db.parcelDao().getAllAsync())
