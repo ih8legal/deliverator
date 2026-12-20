@@ -6,6 +6,7 @@ import com.squareup.moshi.JsonClass
 import dev.itsvic.parceltracker.R
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+import retrofit2.HttpException
 import retrofit2.Retrofit
 import retrofit2.http.Body
 import retrofit2.http.Headers
@@ -36,19 +37,21 @@ object PolishPostDeliveryService : DeliveryService {
     val resp =
         try {
           service.getParcel(req)
-        } catch (_: Exception) {
-          throw ParcelNonExistentException()
+        } catch (e: HttpException) {
+          // Only these client errors mean the number is unknown. Parse and network errors used to
+          // be reported as "parcel does not exist" too, which hid the real cause (upstream #202).
+          // 401/403 mean the API key was refused, which is an error, not an unknown parcel.
+          if (e.code() == 400 || e.code() == 404) throw ParcelNonExistentException() else throw e
         }
 
-    if (resp.mailInfo == null || resp.mailStatus == -1) throw ParcelNonExistentException()
+    if (resp.mailInfo == null || resp.mailStatus == -1 || resp.mailInfo.events.isEmpty())
+        throw ParcelNonExistentException()
     val history =
         resp.mailInfo.events.reversed().map { item ->
           ParcelHistoryItem(
               item.name,
               LocalDateTime.parse(item.time, DateTimeFormatter.ISO_DATE_TIME),
-              if (item.postOffice.description != null)
-                  "${item.postOffice.name}\n${item.postOffice.description.street} ${item.postOffice.description.houseNumber}\n${item.postOffice.description.zipCode} ${item.postOffice.description.city}"
-              else item.postOffice.name,
+              postOfficeText(item.postOffice),
           )
         }
 
@@ -74,9 +77,23 @@ object PolishPostDeliveryService : DeliveryService {
     return Parcel(resp.number, history, status)
   }
 
+  // Any part of the post office may be missing (upstream #202).
+  private fun postOfficeText(office: PostOffice?): String {
+    val d = office?.description
+    return listOfNotNull(
+            office?.name,
+            d?.let { listOfNotNull(it.street, it.houseNumber).joinToString(" ") },
+            d?.let { listOfNotNull(it.zipCode, it.city).joinToString(" ") },
+        )
+        .filter { it.isNotBlank() }
+        .joinToString("\n")
+  }
+
   private val retrofit =
       Retrofit.Builder()
-          .baseUrl("https://uss.poczta-polska.pl/uss/v1.1/")
+          // Polish Post's own tracking page moved to v2.0 with the same request body (upstream
+          // #202).
+          .baseUrl("https://uss.poczta-polska.pl/uss/v2.0/")
           .client(api_client)
           .addConverterFactory(api_factory)
           .build()
@@ -113,18 +130,18 @@ object PolishPostDeliveryService : DeliveryService {
   internal data class Event(
       val code: String,
       val name: String,
-      val postOffice: PostOffice,
+      val postOffice: PostOffice?,
       val time: String,
   )
 
   @JsonClass(generateAdapter = true)
-  internal data class PostOffice(val name: String, val description: PostOfficeDescription?)
+  internal data class PostOffice(val name: String?, val description: PostOfficeDescription?)
 
   @JsonClass(generateAdapter = true)
   internal data class PostOfficeDescription(
-      val city: String,
-      val houseNumber: String,
-      val street: String,
-      val zipCode: String,
+      val city: String?,
+      val houseNumber: String?,
+      val street: String?,
+      val zipCode: String?,
   )
 }
