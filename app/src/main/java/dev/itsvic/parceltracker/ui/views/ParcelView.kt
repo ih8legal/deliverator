@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.itsvic.parceltracker.ui.views
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -36,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -72,6 +75,7 @@ fun ParcelView(
   val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
   var expanded by remember { mutableStateOf(false) }
   val uriHandler = LocalUriHandler.current
+  val context = LocalContext.current
 
   Scaffold(
       topBar = {
@@ -119,7 +123,18 @@ fun ParcelView(
                         text = { Text(stringResource(R.string.open_in_browser)) },
                         onClick = {
                           expanded = false
-                          runCatching { uriHandler.openUri(websiteUrl) }
+                          // Ask for a browser explicitly: the generic handler can route a carrier
+                          // link back to this app's own link handler.
+                          runCatching {
+                                context.startActivity(
+                                    Intent(Intent.ACTION_VIEW, Uri.parse(websiteUrl)).apply {
+                                      selector =
+                                          Intent(Intent.ACTION_MAIN)
+                                              .addCategory(Intent.CATEGORY_APP_BROWSER)
+                                      addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    })
+                              }
+                              .onFailure { runCatching { uriHandler.openUri(websiteUrl) } }
                         },
                         contentPadding = MenuItemContentPadding,
                     )

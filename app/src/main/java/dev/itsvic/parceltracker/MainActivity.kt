@@ -77,7 +77,10 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import okio.IOException
@@ -285,6 +288,7 @@ fun ParcelAppNavigation(parcelToOpen: Int, addParcelIntent: AddParcelPage?) {
   val preferences by context.dataStore.data.collectAsState(emptyPreferences())
   val demoMode = preferences[DEMO_MODE] == true
   val demoModeActionBlock = stringResource(R.string.demo_mode_action_block)
+  val duplicateParcelText = stringResource(R.string.duplicate_parcel_error_text)
 
   LaunchedEffect(parcelToOpen) {
     if (parcelToOpen != -1) {
@@ -559,7 +563,18 @@ fun ParcelAppNavigation(parcelToOpen: Int, addParcelIntent: AddParcelPage?) {
             }
 
             scope.launch(Dispatchers.IO) {
-              val id = db.parcelDao().insert(it)
+              // Check duplicates again at commit time: the form's list may not have loaded yet,
+              // and two quick saves must not both pass.
+              val id =
+                  parcelSaveMutex.withLock {
+                    if (isDuplicateParcel(it)) null else db.parcelDao().insert(it)
+                  }
+              if (id == null) {
+                withContext(Dispatchers.Main) {
+                  Toast.makeText(context, duplicateParcelText, Toast.LENGTH_SHORT).show()
+                }
+                return@launch
+              }
               scope.launch {
                 navController.navigate(route = ParcelPage(id.toInt())) { popUpTo(HomePage) }
               }
@@ -610,6 +625,13 @@ fun ParcelAppNavigation(parcelToOpen: Int, addParcelIntent: AddParcelPage?) {
                           archivePromptDismissed = parcel.archivePromptDismissed,
                       )
                   else it
+              val duplicate = parcelSaveMutex.withLock { isDuplicateParcel(it) }
+              if (duplicate) {
+                withContext(Dispatchers.Main) {
+                  Toast.makeText(context, duplicateParcelText, Toast.LENGTH_SHORT).show()
+                }
+                return@launch
+              }
               db.withTransaction {
                 if (!sameShipment && parcel.isArchived)
                     db.parcelHistoryDao().deleteByParcelId(ParcelId(it.id))
@@ -620,5 +642,17 @@ fun ParcelAppNavigation(parcelToOpen: Int, addParcelIntent: AddParcelPage?) {
           },
       )
     }
+  }
+}
+
+private val parcelSaveMutex = Mutex()
+
+/** True when another saved parcel has the same carrier and tracking ID (upstream #220). */
+private suspend fun isDuplicateParcel(parcel: Parcel): Boolean {
+  val id = parcel.parcelId.filterNot { it.isWhitespace() }
+  return ParcelApplication.db.parcelDao().getAll().first().any {
+    it.id != parcel.id &&
+        it.service == parcel.service &&
+        it.parcelId.filterNot { c -> c.isWhitespace() }.equals(id, ignoreCase = true)
   }
 }

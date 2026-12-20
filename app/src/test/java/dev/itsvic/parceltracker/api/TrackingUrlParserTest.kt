@@ -228,6 +228,7 @@ class TrackingUrlParserTest {
     val cases =
         listOf(
             TrackingUrlMatch(Service.UPS, "1Z999AA10123456784"),
+            TrackingUrlMatch(Service.USPS, "9400100000000000000000"),
             TrackingUrlMatch(Service.GLS, "1234567890"),
             TrackingUrlMatch(Service.GLS_NETHERLANDS, "00000000000000", "1234AB"),
             TrackingUrlMatch(Service.POST_NL, "3SABCD1234567", "1234AB"),
