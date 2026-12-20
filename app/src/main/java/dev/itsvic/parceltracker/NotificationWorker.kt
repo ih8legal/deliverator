@@ -13,6 +13,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import androidx.work.await
 import dev.itsvic.parceltracker.api.getParcel
 import dev.itsvic.parceltracker.db.ParcelStatus
 import java.time.ZoneId
@@ -124,13 +125,15 @@ suspend fun Context.refreshParcelsNow() {
               Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
           .build()
   val wm = WorkManager.getInstance(this)
-  wm.enqueueUniqueWork(MANUAL_WORK_NAME, ExistingWorkPolicy.KEEP, request)
+  // Enqueuing is asynchronous: wait until the request is stored, so the work info below cannot
+  // be an empty list from before it existed.
+  wm.enqueueUniqueWork(MANUAL_WORK_NAME, ExistingWorkPolicy.KEEP, request).await()
   // KEEP may have kept an earlier run instead of ours, so wait on the unique work, not the id.
   // Offline, the run waits for a network; stop waiting after a minute so the spinner goes away
   // while the run itself stays queued.
   withTimeoutOrNull(60_000) {
     wm.getWorkInfosForUniqueWorkFlow(MANUAL_WORK_NAME).first { infos ->
-      infos.none { !it.state.isFinished }
+      infos.isNotEmpty() && infos.none { !it.state.isFinished }
     }
   }
 }
