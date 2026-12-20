@@ -4,6 +4,7 @@ package dev.itsvic.parceltracker.api
 import android.os.LocaleList
 import com.squareup.moshi.JsonClass
 import dev.itsvic.parceltracker.R
+import java.io.IOException
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.sync.Mutex
@@ -39,18 +40,17 @@ object PolishPostDeliveryService : DeliveryService {
     val req = ParcelRequest(trackingId, if (locale == "pl") "X1" else "EN", true)
     val resp =
         try {
+          val used = token()
           try {
-            service.getParcel(token(), req)
+            service.getParcel(used, req)
           } catch (e: HttpException) {
-            // 401: the token expired. Log in again once and retry.
+            // 401: the token expired. Refresh it once and retry.
             if (e.code() != 401) throw e
-            cachedToken = null
-            service.getParcel(token(), req)
+            service.getParcel(refreshToken(used), req)
           }
         } catch (e: HttpException) {
-          // Only these client errors mean the number is unknown. Parse and network errors used to
-          // be reported as "parcel does not exist" too, which hid the real cause (upstream #202).
-          // 401/403 mean the API key was refused, which is an error, not an unknown parcel.
+          // Only these lookup errors mean the number is unknown; 401/403 mean the token was
+          // refused, which is an error, not an unknown parcel.
           if (e.code() == 400 || e.code() == 404) throw ParcelNonExistentException() else throw e
         }
 
@@ -121,16 +121,26 @@ object PolishPostDeliveryService : DeliveryService {
   private val tokenMutex = Mutex()
 
   private suspend fun token(): String =
-      cachedToken
-          ?: tokenMutex.withLock {
-            cachedToken
-                ?: service
-                    .login(LoginRequest(PUBLIC_LOGIN, PUBLIC_PASSWORD_HASH, "PL"))
-                    .string()
-                    .trim()
-                    .removeSurrounding("\"")
-                    .also { cachedToken = it }
-          }
+      cachedToken ?: tokenMutex.withLock { cachedToken ?: login().also { cachedToken = it } }
+
+  /** Replaces [expired] unless another request already refreshed it. */
+  private suspend fun refreshToken(expired: String): String =
+      tokenMutex.withLock {
+        val current = cachedToken
+        if (current != null && current != expired) current else login().also { cachedToken = it }
+      }
+
+  // A login failure is an error of its own, never evidence that a parcel does not exist.
+  private suspend fun login(): String =
+      try {
+        service
+            .login(LoginRequest(PUBLIC_LOGIN, PUBLIC_PASSWORD_HASH, "PL"))
+            .string()
+            .trim()
+            .removeSurrounding("\"")
+      } catch (e: HttpException) {
+        throw IOException("Polish Post login failed: HTTP ${e.code()}", e)
+      }
 
   private interface API {
     @POST("tracking/login") suspend fun login(@Body data: LoginRequest): ResponseBody
