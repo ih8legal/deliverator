@@ -58,6 +58,7 @@ import dev.itsvic.parceltracker.api.getParcel
 import dev.itsvic.parceltracker.api.parseSharedText
 import dev.itsvic.parceltracker.api.parseTrackingUrl
 import dev.itsvic.parceltracker.db.Parcel
+import dev.itsvic.parceltracker.db.ParcelId
 import dev.itsvic.parceltracker.db.ParcelStatus
 import dev.itsvic.parceltracker.db.ParcelWithStatus
 import dev.itsvic.parceltracker.db.deleteParcel
@@ -418,6 +419,8 @@ fun ParcelAppNavigation(parcelToOpen: Int, addParcelIntent: AddParcelPage?) {
                 }
                 scope.launch(Dispatchers.IO) {
                   db.parcelDao().update(dbParcel.copy(isArchived = true))
+                  // Replace, never append, any archived history left from an earlier archival.
+                  db.parcelHistoryDao().deleteByParcelId(ParcelId(dbParcel.id))
                   db.parcelHistoryDao()
                       .insert(
                           apiParcel!!.history.map {
@@ -491,7 +494,21 @@ fun ParcelAppNavigation(parcelToOpen: Int, addParcelIntent: AddParcelPage?) {
             }
 
             scope.launch(Dispatchers.IO) {
-              db.parcelDao().update(it)
+              // The edit form builds a fresh Parcel without the archival fields (#103). Keep them
+              // when the parcel still points at the same shipment; otherwise the archived history
+              // belongs to a different shipment, so drop it and track the new one live.
+              val sameShipment = parcel.parcelId == it.parcelId && parcel.service == it.service
+              val updated =
+                  if (sameShipment)
+                      it.copy(
+                          isArchived = parcel.isArchived,
+                          archivePromptDismissed = parcel.archivePromptDismissed,
+                      )
+                  else {
+                    if (parcel.isArchived) db.parcelHistoryDao().deleteByParcelId(ParcelId(it.id))
+                    it
+                  }
+              db.parcelDao().update(updated)
               scope.launch { navController.popBackStack() }
             }
           },
