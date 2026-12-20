@@ -6,8 +6,14 @@ import com.squareup.moshi.JsonClass
 import com.squareup.moshi.Moshi
 import dev.itsvic.parceltracker.ParcelApplication
 import dev.itsvic.parceltracker.api.Service
+import dev.itsvic.parceltracker.api.Status
+import dev.itsvic.parceltracker.api.serviceOptions
+import java.time.Instant
 import java.time.LocalDateTime
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.sync.withLock
 
 // Export and import of the user's parcels as a JSON file (upstream #206, #242). Archived parcels
 // carry their stored history, because it cannot be fetched again.
@@ -27,6 +33,10 @@ data class BackupParcel(
     val service: String,
     val archived: Boolean = false,
     val history: List<BackupHistoryItem> = emptyList(),
+    // Saved status of an archived parcel (Status enum name and ISO-8601 instant), since an
+    // archived parcel is never refreshed to get it back.
+    val status: String? = null,
+    val statusTime: String? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -50,69 +60,85 @@ fun decodeBackup(json: String): BackupFile {
   return backup
 }
 
-data class ImportResult(val imported: Int, val skipped: Int)
+data class ImportResult(val imported: Int, val skipped: Int, val incomplete: Int = 0)
 
-private fun sameTrackingId(a: String, b: String) =
-    a.filterNot { it.isWhitespace() }.equals(b.filterNot { it.isWhitespace() }, ignoreCase = true)
+/**
+ * Runs backup work outside any screen, so rotating the device or leaving Settings does not cancel
+ * an export or import halfway.
+ */
+val backupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
 suspend fun exportParcels(): String {
   val db = ParcelApplication.db
-  val parcels = db.parcelDao().getAll().first()
-  return encodeBackup(
-      BackupFile(
-          parcels =
-              parcels.map { parcel ->
-                BackupParcel(
-                    name = parcel.humanName,
-                    trackingId = parcel.parcelId,
-                    postalCode = parcel.postalCode,
-                    service = parcel.service.name,
-                    archived = parcel.isArchived,
-                    history =
-                        if (!parcel.isArchived) emptyList()
-                        else
-                            db.parcelHistoryDao().getAllById(parcel.id).first().map {
-                              BackupHistoryItem(it.description, it.location, it.time.toString())
-                            },
-                )
-              }))
+  // One transaction, so each parcel and its history come from the same snapshot.
+  val parcels =
+      db.withTransaction {
+        db.parcelDao().getAllAsync().map { parcel ->
+          val status = if (parcel.isArchived) db.parcelStatusDao().getOrNull(parcel.id) else null
+          BackupParcel(
+              name = parcel.humanName,
+              trackingId = parcel.parcelId,
+              postalCode = parcel.postalCode,
+              service = parcel.service.name,
+              archived = parcel.isArchived,
+              history =
+                  if (!parcel.isArchived) emptyList()
+                  else
+                      db.parcelHistoryDao().getAllByIdAsync(parcel.id).map {
+                        BackupHistoryItem(it.description, it.location, it.time.toString())
+                      },
+              status = status?.status?.name,
+              statusTime = status?.lastChange?.toString(),
+          )
+        }
+      }
+  return encodeBackup(BackupFile(parcels = parcels))
 }
 
 /**
  * Adds the parcels from a backup. Parcels already tracked with the same carrier, and parcels for
- * carriers this version does not know, are skipped.
+ * carriers this version does not support, are skipped. Archived parcels whose history could not be
+ * read completely are counted in [ImportResult.incomplete].
  */
 suspend fun importParcels(json: String): ImportResult {
   val backup = decodeBackup(json)
   val db = ParcelApplication.db
+  val supported = serviceOptions.map { it.name }.toSet()
   var imported = 0
   var skipped = 0
-  // Read before the transaction: collecting a Room Flow inside one can deadlock.
-  val existing = db.parcelDao().getAll().first().toMutableList()
-  db.withTransaction {
-    for (entry in backup.parcels) {
-      val service = Service.entries.find { it.name == entry.service }
-      if (service == null ||
-          existing.any { it.service == service && sameTrackingId(it.parcelId, entry.trackingId) }) {
-        skipped++
-        continue
-      }
-      val history =
-          entry.history.mapNotNull { item ->
-            runCatching { LocalDateTime.parse(item.time) }.getOrNull()?.let { item to it }
-          }
-      // An archived parcel without history could never show anything, so import it as active.
-      val archived = entry.archived && history.isNotEmpty()
-      val parcel =
-          Parcel(
-              humanName = entry.name,
-              parcelId = entry.trackingId,
-              postalCode = entry.postalCode,
-              service = service,
-              isArchived = archived,
-          )
-      val id = db.parcelDao().insert(parcel).toInt()
-      if (archived)
+  var incomplete = 0
+  parcelWriteMutex.withLock {
+    db.withTransaction {
+      // Read inside the transaction, so a concurrent import or save is seen.
+      val existing = db.parcelDao().getAllAsync().toMutableList()
+      for (entry in backup.parcels) {
+        // UNDEFINED and EXAMPLE are enum members but not real carriers.
+        val service = entry.service.takeIf { it in supported }?.let { Service.valueOf(it) }
+        if (service == null) {
+          skipped++
+          continue
+        }
+        val candidate =
+            Parcel(
+                humanName = entry.name,
+                parcelId = entry.trackingId,
+                postalCode = entry.postalCode,
+                service = service,
+            )
+        if (isDuplicateOf(candidate, existing)) {
+          skipped++
+          continue
+        }
+        val history =
+            entry.history.mapNotNull { item ->
+              runCatching { LocalDateTime.parse(item.time) }.getOrNull()?.let { item to it }
+            }
+        if (entry.archived && history.size < entry.history.size) incomplete++
+        // An archived parcel without history could never show anything, so import it as active.
+        val archived = entry.archived && history.isNotEmpty()
+        val parcel = candidate.copy(isArchived = archived)
+        val id = db.parcelDao().insert(parcel).toInt()
+        if (archived) {
           db.parcelHistoryDao()
               .insert(
                   history.map { (item, time) ->
@@ -123,9 +149,18 @@ suspend fun importParcels(json: String): ImportResult {
                         location = item.location,
                     )
                   })
-      existing += parcel.copy(id = id)
-      imported++
+          val status = entry.status?.let { runCatching { Status.valueOf(it) }.getOrNull() }
+          if (status != null) {
+            val time =
+                entry.statusTime?.let { runCatching { Instant.parse(it) }.getOrNull() }
+                    ?: Instant.now()
+            db.parcelStatusDao().upsert(ParcelStatus(id, status, time))
+          }
+        }
+        existing += parcel.copy(id = id)
+        imported++
+      }
     }
   }
-  return ImportResult(imported, skipped)
+  return ImportResult(imported, skipped, incomplete)
 }

@@ -80,8 +80,9 @@ fun HomeView(
       else
           parcels.filter {
             it.parcel.humanName.contains(query.trim(), ignoreCase = true) ||
-                it.parcel.parcelId.contains(
-                    query.filterNot { c -> c.isWhitespace() }, ignoreCase = true)
+                it.parcel.parcelId
+                    .filterNot { c -> c.isWhitespace() }
+                    .contains(query.filterNot { c -> c.isWhitespace() }, ignoreCase = true)
           }
   BackHandler(enabled = searching) {
     searching = false

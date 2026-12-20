@@ -47,6 +47,11 @@ interface ParcelDao {
   @Query("SELECT * FROM Parcel WHERE id=:id")
   fun getWithStatusById(id: Int): Flow<ParcelWithStatus>
 
+  // One-shot reads, safe inside a transaction (collecting a Flow there can deadlock).
+  @Query("SELECT * FROM parcel") suspend fun getAllAsync(): List<Parcel>
+
+  @Query("SELECT * FROM parcel WHERE id=:id LIMIT 1") suspend fun getByIdAsync(id: Int): Parcel?
+
   @Insert suspend fun insert(parcel: Parcel): Long
 
   @Update suspend fun update(parcel: Parcel)

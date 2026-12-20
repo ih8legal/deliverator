@@ -4,6 +4,10 @@
     <item quantity="one">Imported %d parcel.</item>
     <item quantity="other">Imported %d parcels.</item>
   </plurals>
+  <plurals name="backup_incomplete_count">
+    <item quantity="one">%d archived parcel had unreadable history and was restored without some of it; keep the backup file.</item>
+    <item quantity="other">%d archived parcels had unreadable history and were restored without some of it; keep the backup file.</item>
+  </plurals>
   <plurals name="backup_skipped_count">
     <item quantity="one">Skipped %d that is already tracked or not supported.</item>
     <item quantity="other">Skipped %d that are already tracked or not supported.</item>
