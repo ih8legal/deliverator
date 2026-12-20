@@ -8,6 +8,7 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 
 private val lightScheme =
@@ -93,9 +94,11 @@ fun ParcelTrackerTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     // Dynamic color is available on Android 12+
     dynamicColor: Boolean = true,
+    // Pure black backgrounds in dark mode (upstream #73).
+    amoledBlack: Boolean = false,
     content: @Composable() () -> Unit
 ) {
-  val colorScheme =
+  val baseScheme =
       when {
         dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
           val context = LocalContext.current
@@ -105,6 +108,16 @@ fun ParcelTrackerTheme(
         darkTheme -> darkScheme
         else -> lightScheme
       }
+  val colorScheme =
+      if (darkTheme && amoledBlack)
+          baseScheme.copy(
+              background = Color.Black,
+              surface = Color.Black,
+              surfaceContainerLowest = Color.Black,
+              surfaceContainerLow = Color(0xFF0A0A0A),
+              surfaceContainer = Color(0xFF101010),
+          )
+      else baseScheme
 
   MaterialTheme(colorScheme = colorScheme, typography = ParcelTrackerTypography, content = content)
 }

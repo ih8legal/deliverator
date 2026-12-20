@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
+import dev.itsvic.parceltracker.AMOLED_BLACK
 import dev.itsvic.parceltracker.BuildConfig
 import dev.itsvic.parceltracker.DEMO_MODE
 import dev.itsvic.parceltracker.DHL_API_KEY
@@ -72,6 +73,7 @@ fun SettingsView(
   val preferences by context.dataStore.data.collectAsState(emptyPreferences())
   val demoMode = preferences[DEMO_MODE] == true
   val unmeteredOnly = preferences[UNMETERED_ONLY] == true
+  val amoledBlack = preferences[AMOLED_BLACK] == true
   val coroutineScope = rememberCoroutineScope()
   val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
@@ -119,6 +121,23 @@ fun SettingsView(
               style = MaterialTheme.typography.bodyMedium)
         }
         SettingsSwitch(checked = unmeteredOnly, onCheckedChange = setUnmeteredOnly)
+      }
+
+      Row(
+          modifier =
+              Modifier.clickable { setValue(AMOLED_BLACK, amoledBlack.not()) }
+                  .padding(16.dp, 12.dp)
+                  .fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Column(modifier = Modifier.fillMaxWidth(0.8f)) {
+          Text(stringResource(R.string.amoled_black_setting))
+          Text(
+              stringResource(R.string.amoled_black_setting_detail),
+              style = MaterialTheme.typography.bodyMedium)
+        }
+        SettingsSwitch(checked = amoledBlack, onCheckedChange = { setValue(AMOLED_BLACK, it) })
       }
 
       Text(
