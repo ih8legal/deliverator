@@ -253,7 +253,9 @@ fun AddEditParcelView(
                       Parcel(
                           id = parcel?.id ?: 0,
                           humanName = humanName,
-                          parcelId = trackingId,
+                          // Copied tracking numbers often contain spaces (e.g. DPD UK "1234 5678
+                          // 9012 34") or a trailing space, which breaks several carriers (#176).
+                          parcelId = trackingId.filterNot { it.isWhitespace() },
                           service = service,
                           postalCode =
                               if (backend?.requiresPostCode == true ||
