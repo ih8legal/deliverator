@@ -92,6 +92,15 @@ fun SettingsView(
   val dateFormat = DateFormatOption.fromKey(preferences[DATE_FORMAT])
   var dateFormatMenuOpen by remember { mutableStateOf(false) }
 
+  // Each option is shown as an example of what it looks like, so it needs no translation.
+  val sampleTime = remember { LocalDateTime.now() }
+  @Composable
+  fun dateFormatLabel(option: DateFormatOption): String =
+      if (option == DateFormatOption.SYSTEM)
+          stringResource(R.string.date_format_system, sampleTime.format(option.formatter()))
+      else sampleTime.format(option.formatter())
+  val coroutineScope = rememberCoroutineScope()
+
   // Backup (upstream #206, #242)
   val exportLauncher =
       rememberLauncherForActivityResult(
@@ -136,14 +145,6 @@ fun SettingsView(
           Toast.makeText(context, message, Toast.LENGTH_LONG).show()
         }
       }
-  // Each option is shown as an example of what it looks like, so it needs no translation.
-  val sampleTime = remember { LocalDateTime.now() }
-  @Composable
-  fun dateFormatLabel(option: DateFormatOption): String =
-      if (option == DateFormatOption.SYSTEM)
-          stringResource(R.string.date_format_system, sampleTime.format(option.formatter()))
-      else sampleTime.format(option.formatter())
-  val coroutineScope = rememberCoroutineScope()
   val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
   val dhlApiKey = preferences[DHL_API_KEY] ?: ""
