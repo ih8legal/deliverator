@@ -90,10 +90,14 @@ object DhlDeliveryService : DeliveryService {
           ParcelHistoryItem(
               it.description ?: it.status,
               LocalDateTime.parse(it.timestamp, DateTimeFormatter.ISO_DATE_TIME),
-              if (it.location == null) "Unknown location"
-              else if (it.location.address.postalCode != null)
-                  "${it.location.address.postalCode} ${it.location.address.addressLocality}"
-              else it.location.address.addressLocality,
+              // DHL sometimes sends a location without an address (upstream #211).
+              when (val address = it.location?.address) {
+                null -> "Unknown location"
+                else ->
+                    listOfNotNull(address.postalCode, address.addressLocality)
+                        .joinToString(" ")
+                        .ifBlank { "Unknown location" }
+              },
           )
         }
 
@@ -137,8 +141,8 @@ object DhlDeliveryService : DeliveryService {
       val timestamp: String,
   )
 
-  @JsonClass(generateAdapter = true) internal data class EventLocation(val address: Address)
+  @JsonClass(generateAdapter = true) internal data class EventLocation(val address: Address?)
 
   @JsonClass(generateAdapter = true)
-  internal data class Address(val addressLocality: String, val postalCode: String?)
+  internal data class Address(val addressLocality: String?, val postalCode: String?)
 }
