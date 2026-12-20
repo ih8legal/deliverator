@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.itsvic.parceltracker.ui.views
 
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -65,12 +68,16 @@ import dev.itsvic.parceltracker.api.Service
 import dev.itsvic.parceltracker.api.Status
 import dev.itsvic.parceltracker.dataStore
 import dev.itsvic.parceltracker.db.Parcel
+import dev.itsvic.parceltracker.db.exportParcels
+import dev.itsvic.parceltracker.db.importParcels
 import dev.itsvic.parceltracker.enqueueNotificationWorker
 import dev.itsvic.parceltracker.sendNotification
 import dev.itsvic.parceltracker.ui.components.LogcatButton
 import dev.itsvic.parceltracker.ui.theme.ParcelTrackerTheme
 import java.time.LocalDateTime
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -84,6 +91,51 @@ fun SettingsView(
   val amoledBlack = preferences[AMOLED_BLACK] == true
   val dateFormat = DateFormatOption.fromKey(preferences[DATE_FORMAT])
   var dateFormatMenuOpen by remember { mutableStateOf(false) }
+
+  // Backup (upstream #206, #242)
+  val exportLauncher =
+      rememberLauncherForActivityResult(
+          ActivityResultContracts.CreateDocument("application/json")) { uri ->
+            if (uri == null) return@rememberLauncherForActivityResult
+            coroutineScope.launch {
+              val ok =
+                  withContext(Dispatchers.IO) {
+                    runCatching {
+                          val json = exportParcels()
+                          context.contentResolver.openOutputStream(uri, "wt")!!.use {
+                            it.write(json.toByteArray())
+                          }
+                        }
+                        .isSuccess
+                  }
+              Toast.makeText(
+                      context,
+                      if (ok) R.string.backup_export_done else R.string.backup_export_failed,
+                      Toast.LENGTH_SHORT)
+                  .show()
+            }
+          }
+  val importLauncher =
+      rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        coroutineScope.launch {
+          val result =
+              withContext(Dispatchers.IO) {
+                runCatching {
+                      val json =
+                          context.contentResolver.openInputStream(uri)!!.use {
+                            it.readBytes().decodeToString()
+                          }
+                      importParcels(json)
+                    }
+                    .getOrNull()
+              }
+          val message =
+              if (result == null) context.getString(R.string.backup_import_failed)
+              else context.getString(R.string.backup_import_done, result.imported, result.skipped)
+          Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+        }
+      }
   // Each option is shown as an example of what it looks like, so it needs no translation.
   val sampleTime = remember { LocalDateTime.now() }
   @Composable
@@ -180,6 +232,28 @@ fun SettingsView(
             )
           }
         }
+      }
+
+      Text(
+          stringResource(R.string.settings_backup),
+          modifier = Modifier.padding(16.dp, 16.dp, 16.dp, 2.dp),
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+      Row(
+          modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        FilledTonalButton(
+            onClick = { exportLauncher.launch("deliveries-backup.json") },
+            modifier = Modifier.weight(1f)) {
+              Text(stringResource(R.string.backup_export))
+            }
+        FilledTonalButton(
+            onClick = { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
+            modifier = Modifier.weight(1f)) {
+              Text(stringResource(R.string.backup_import))
+            }
       }
 
       Text(

@@ -8,6 +8,12 @@
   <string name="archive">Archive</string>
   <string name="archive_prompt_question">Do you want to archive this parcel?</string>
   <string name="archive_prompt_text">If you archive this parcel, its history will be preserved on device. It will not be periodically checked for updates.</string>
+  <string name="backup_export">Export parcels</string>
+  <string name="backup_export_done">Parcels exported.</string>
+  <string name="backup_export_failed">Could not export parcels.</string>
+  <string name="backup_import">Import parcels</string>
+  <string name="backup_import_done">Imported %1$d parcels, skipped %2$d already tracked or unsupported.</string>
+  <string name="backup_import_failed">This file is not a Deliveries backup, or could not be read.</string>
   <string name="cancel">Cancel</string>
   <string name="channel_description">Notifications about the current status of the parcel</string>
   <string name="channel_name">Parcel events</string>
@@ -97,6 +103,7 @@
   <string name="service_usps" translatable="false">USPS</string>
   <string name="settings">Settings</string>
   <string name="settings_api_keys">API keys</string>
+  <string name="settings_backup">Backup</string>
   <string name="settings_experimental">Experimental</string>
   <string name="specify_a_postal_code">Specify a postal code</string>
   <string name="specify_postal_code_flavor_text">Optional. You may be able to access extra information, such as location, with a postal code.</string>
