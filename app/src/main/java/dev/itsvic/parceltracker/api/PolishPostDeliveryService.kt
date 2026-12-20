@@ -6,10 +6,13 @@ import com.squareup.moshi.JsonClass
 import dev.itsvic.parceltracker.R
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import okhttp3.ResponseBody
 import retrofit2.HttpException
 import retrofit2.Retrofit
 import retrofit2.http.Body
-import retrofit2.http.Headers
+import retrofit2.http.Header
 import retrofit2.http.POST
 
 // Reverse-engineered from https://emonitoring.poczta-polska.pl
@@ -36,7 +39,14 @@ object PolishPostDeliveryService : DeliveryService {
     val req = ParcelRequest(trackingId, if (locale == "pl") "X1" else "EN", true)
     val resp =
         try {
-          service.getParcel(req)
+          try {
+            service.getParcel(token(), req)
+          } catch (e: HttpException) {
+            // 401: the token expired. Log in again once and retry.
+            if (e.code() != 401) throw e
+            cachedToken = null
+            service.getParcel(token(), req)
+          }
         } catch (e: HttpException) {
           // Only these client errors mean the number is unknown. Parse and network errors used to
           // be reported as "parcel does not exist" too, which hid the real cause (upstream #202).
@@ -100,14 +110,40 @@ object PolishPostDeliveryService : DeliveryService {
 
   private val service = retrofit.create(API::class.java)
 
-  private const val API_KEY =
-      "BiGwVG2XHvXY+kPwJVPA8gnKchOFsyy39Thkyb1wAiWcKLQ1ICyLiCrxj1+vVGC+kQk3k0b74qkmt5/qVIzo7lTfXhfgJ72Iyzz05wH2XZI6AgXVDciX7G2jLCdoOEM6XegPsMJChiouWS2RZuf3eOXpK5RPl8Sy4pWj+b07MLg=.Mjg0Q0NFNzM0RTBERTIwOTNFOUYxNkYxMUY1NDZGMTA0NDMwQUIyRjg4REUxMjk5NDAyMkQ0N0VCNDgwNTc1NA==.b24415d1b30a456cb8ba187b34cb6a86"
+  // Polish Post's documented public account for single-parcel lookups, used to obtain a token
+  // from the official login method. The password is given in its documentation already hashed.
+  // https://www.poczta-polska.pl/en/dla-biznesu/wsparcie/integracje/systemy-sledzenia/system-sledzenia-rest-api/
+  private const val PUBLIC_LOGIN = "sledzeniepp"
+  private const val PUBLIC_PASSWORD_HASH =
+      "5EF1C8ABD8BA2186F781B715CAFFF3C8D08567D78F7C5B6138F4013652E3DBB9"
+
+  @Volatile private var cachedToken: String? = null
+  private val tokenMutex = Mutex()
+
+  private suspend fun token(): String =
+      cachedToken
+          ?: tokenMutex.withLock {
+            cachedToken
+                ?: service
+                    .login(LoginRequest(PUBLIC_LOGIN, PUBLIC_PASSWORD_HASH, "PL"))
+                    .string()
+                    .trim()
+                    .removeSurrounding("\"")
+                    .also { cachedToken = it }
+          }
 
   private interface API {
+    @POST("tracking/login") suspend fun login(@Body data: LoginRequest): ResponseBody
+
     @POST("tracking/checkmailex")
-    @Headers("Api_key: $API_KEY")
-    suspend fun getParcel(@Body data: ParcelRequest): ParcelResponse
+    suspend fun getParcel(
+        @Header("api_key") token: String,
+        @Body data: ParcelRequest
+    ): ParcelResponse
   }
+
+  @JsonClass(generateAdapter = true)
+  internal data class LoginRequest(val login: String, val password: String, val language: String)
 
   @JsonClass(generateAdapter = true)
   internal data class ParcelRequest(
