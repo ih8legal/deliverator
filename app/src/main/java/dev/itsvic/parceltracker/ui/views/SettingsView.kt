@@ -141,7 +141,14 @@ fun SettingsView(
               }
           val message =
               if (result == null) context.getString(R.string.backup_import_failed)
-              else context.getString(R.string.backup_import_done, result.imported, result.skipped)
+              else
+                  context.resources.getQuantityString(
+                      R.plurals.backup_imported_count, result.imported, result.imported) +
+                      if (result.skipped == 0) ""
+                      else
+                          " " +
+                              context.resources.getQuantityString(
+                                  R.plurals.backup_skipped_count, result.skipped, result.skipped)
           Toast.makeText(context, message, Toast.LENGTH_LONG).show()
         }
       }

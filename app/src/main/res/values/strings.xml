@@ -12,7 +12,6 @@
   <string name="backup_export_done">Parcels exported.</string>
   <string name="backup_export_failed">Could not export parcels.</string>
   <string name="backup_import">Import parcels</string>
-  <string name="backup_import_done">Imported %1$d parcels, skipped %2$d already tracked or unsupported.</string>
   <string name="backup_import_failed">This file is not a Deliveries backup, or could not be read.</string>
   <string name="cancel">Cancel</string>
   <string name="channel_description">Notifications about the current status of the parcel</string>
