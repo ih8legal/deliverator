@@ -22,6 +22,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.guava.await
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -34,47 +36,50 @@ class NotificationWorker(context: Context, params: WorkerParameters) :
     val zone = ZoneId.systemDefault()
     Log.d("NotificationWorker", "I ran!")
 
-    withContext(Dispatchers.IO) {
-      val parcels = parcelDao.getAllNonArchivedWithStatusAsync()
-      Log.d("NotificationWorker", "Got parcels: $parcels")
+    // Manual and periodic runs share one process; run them one at a time so neither overwrites a
+    // newer status or notification with an older response.
+    workerRunMutex.withLock {
+      withContext(Dispatchers.IO) {
+        val parcels = parcelDao.getAllNonArchivedWithStatusAsync()
+        Log.d("NotificationWorker", "Got parcels: $parcels")
 
-      for (parcelWithStatus in parcels) {
-        val parcel = parcelWithStatus.parcel
-        val oldStatus = parcelWithStatus.status
+        for (parcelWithStatus in parcels) {
+          val parcel = parcelWithStatus.parcel
+          val oldStatus = parcelWithStatus.status
 
-        Log.d("NotificationWorker", "Fetching parcel status for $parcel")
-        val apiParcel =
-            try {
-              applicationContext.getParcel(parcel.parcelId, parcel.postalCode, parcel.service)
-            } catch (e: Exception) {
-              Log.d("NotificationWorker", "Failed to fetch, skipping", e)
-              continue
+          Log.d("NotificationWorker", "Fetching parcel status for $parcel")
+          val apiParcel =
+              try {
+                applicationContext.getParcel(parcel.parcelId, parcel.postalCode, parcel.service)
+              } catch (e: Exception) {
+                Log.d("NotificationWorker", "Failed to fetch, skipping", e)
+                continue
+              }
+
+          val latestEvent = apiParcel.history.firstOrNull()
+          if (latestEvent == null) {
+            Log.d("NotificationWorker", "Parcel has no history events yet, skipping")
+            continue
+          }
+          val lastChange = latestEvent.time.atZone(zone).toInstant()
+
+          when {
+            oldStatus == null -> {
+              Log.d("NotificationWorker", "Parcel did not have a status before, will only add one.")
+              statusDao.insert(ParcelStatus(parcel.id, apiParcel.currentStatus, lastChange))
             }
 
-        val latestEvent = apiParcel.history.firstOrNull()
-        if (latestEvent == null) {
-          Log.d("NotificationWorker", "Parcel has no history events yet, skipping")
-          continue
-        }
-        val lastChange = latestEvent.time.atZone(zone).toInstant()
+            oldStatus.lastChange != lastChange -> {
+              Log.d("NotificationWorker", "Parcel has had updates since then, push a notification!")
+              applicationContext.sendNotification(parcel, apiParcel.currentStatus, latestEvent)
+              statusDao.update(ParcelStatus(parcel.id, apiParcel.currentStatus, lastChange))
+            }
 
-        when {
-          oldStatus == null -> {
-            Log.d("NotificationWorker", "Parcel did not have a status before, will only add one.")
-            statusDao.insert(ParcelStatus(parcel.id, apiParcel.currentStatus, lastChange))
+            else -> Log.d("NotificationWorker", "Parcel has not had any updates yet.")
           }
-
-          oldStatus.lastChange != lastChange -> {
-            Log.d("NotificationWorker", "Parcel has had updates since then, push a notification!")
-            applicationContext.sendNotification(parcel, apiParcel.currentStatus, latestEvent)
-            statusDao.update(ParcelStatus(parcel.id, apiParcel.currentStatus, lastChange))
-          }
-
-          else -> Log.d("NotificationWorker", "Parcel has not had any updates yet.")
         }
       }
     }
-
     return Result.success()
   }
 }
@@ -112,6 +117,8 @@ suspend fun Context.enqueueWorkerIfNotQueued() {
   }
 }
 
+private val workerRunMutex = Mutex()
+
 private const val MANUAL_WORK_NAME = "ParcelTrackerManualRefresh"
 
 /**
@@ -119,10 +126,15 @@ private const val MANUAL_WORK_NAME = "ParcelTrackerManualRefresh"
  * finishes. The periodic schedule is left untouched.
  */
 suspend fun Context.refreshParcelsNow() {
+  // Honour the "unmetered only" setting, like the periodic schedule does.
+  val unmeteredOnly = this.dataStore.data.map { it[UNMETERED_ONLY] ?: false }.first()
   val request =
       OneTimeWorkRequestBuilder<NotificationWorker>()
           .setConstraints(
-              Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+              Constraints.Builder()
+                  .setRequiredNetworkType(
+                      if (unmeteredOnly) NetworkType.UNMETERED else NetworkType.CONNECTED)
+                  .build())
           .build()
   val wm = WorkManager.getInstance(this)
   // Enqueuing is asynchronous: wait until the request is stored, so the work info below cannot

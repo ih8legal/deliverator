@@ -130,10 +130,11 @@ fun AddEditParcelView(
     if (match != null) {
       trackingId = match.trackingId
       service = match.service
-      match.postalCode?.let {
-        postalCode = it
-        specifyPostalCode = true
-      }
+      // A new shipment: never keep the previous shipment's postal code.
+      postalCode = match.postalCode.orEmpty()
+      specifyPostalCode = match.postalCode != null
+      serviceError = false
+      postalCodeError = false
     } else {
       trackingId = text.filterNot { it.isWhitespace() }
     }
@@ -243,6 +244,8 @@ fun AddEditParcelView(
                     service = option
                     expanded = false
                     serviceError = false
+                    // The duplicate check depends on the carrier too.
+                    duplicateError = false
                   },
                   contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding,
               )

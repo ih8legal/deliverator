@@ -36,6 +36,13 @@ object UspsDeliveryService : DeliveryService {
 
   private const val BASE_URL = "https://tools.usps.com/"
   private const val TRACKING_URL = "https://tools.usps.com/go/TrackConfirmAction?qtc_tLabels1="
+
+  // USPS tracking links, including the one websiteTrackingUrl produces.
+  override val trackingUrlPatterns: List<TrackingUrlPattern> =
+      listOf(
+          TrackingUrlPattern(
+              """https?://tools\.usps\.com/go/TrackConfirmAction\S*?[?&](?:qtc_tLabels1|tLabels)=([A-Za-z0-9]+)"""
+                  .toRegex(RegexOption.IGNORE_CASE)))
   private const val USER_AGENT =
       "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
   private const val INACTIVITY_TIMEOUT_MS = 1_500L
