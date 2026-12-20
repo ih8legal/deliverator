@@ -502,7 +502,11 @@ fun ParcelAppNavigation(parcelToOpen: Int, addParcelIntent: AddParcelPage?) {
               // The edit form builds a fresh Parcel without the archival fields (#103). Keep them
               // when the parcel still points at the same shipment; otherwise the archived history
               // belongs to a different shipment, so drop it and track the new one live.
-              val sameShipment = parcel.parcelId == it.parcelId && parcel.service == it.service
+              // The form strips whitespace, so strip the stored ID too: parcels saved before that
+              // change may contain spaces.
+              val sameShipment =
+                  parcel.parcelId.filterNot { c -> c.isWhitespace() } == it.parcelId &&
+                      parcel.service == it.service
               val updated =
                   if (sameShipment)
                       it.copy(
