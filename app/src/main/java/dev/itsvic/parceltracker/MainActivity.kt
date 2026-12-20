@@ -285,8 +285,21 @@ fun ParcelAppNavigation(parcelToOpen: Int, addParcelIntent: AddParcelPage?) {
           if (demoMode) demoModeParcels
           else db.parcelDao().getAllWithStatus().collectAsState(initial = emptyList()).value
 
+      var refreshing by remember { mutableStateOf(false) }
       HomeView(
           parcels = parcels,
+          isRefreshing = refreshing,
+          onRefresh = {
+            if (demoMode) return@HomeView
+            refreshing = true
+            scope.launch {
+              try {
+                context.refreshParcelsNow()
+              } finally {
+                refreshing = false
+              }
+            }
+          },
           onNavigateToAddParcel = { navController.navigate(route = AddParcelPage()) },
           onNavigateToParcel = { navController.navigate(route = ParcelPage(it.id)) },
           onNavigateToSettings = { navController.navigate(route = SettingsPage) },

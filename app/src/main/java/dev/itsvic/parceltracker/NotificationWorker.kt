@@ -6,7 +6,9 @@ import android.util.Log
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
@@ -20,6 +22,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 class NotificationWorker(context: Context, params: WorkerParameters) :
     CoroutineWorker(context, params) {
@@ -105,5 +108,29 @@ suspend fun Context.enqueueWorkerIfNotQueued() {
     this.enqueueNotificationWorker()
   } else {
     Log.d("NotificationWorker", "Already enqueued/running, not doing it again")
+  }
+}
+
+private const val MANUAL_WORK_NAME = "ParcelTrackerManualRefresh"
+
+/**
+ * Runs the parcel update worker once now (pull to refresh, upstream #165) and suspends until it
+ * finishes. The periodic schedule is left untouched.
+ */
+suspend fun Context.refreshParcelsNow() {
+  val request =
+      OneTimeWorkRequestBuilder<NotificationWorker>()
+          .setConstraints(
+              Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+          .build()
+  val wm = WorkManager.getInstance(this)
+  wm.enqueueUniqueWork(MANUAL_WORK_NAME, ExistingWorkPolicy.KEEP, request)
+  // KEEP may have kept an earlier run instead of ours, so wait on the unique work, not the id.
+  // Offline, the run waits for a network; stop waiting after a minute so the spinner goes away
+  // while the run itself stays queued.
+  withTimeoutOrNull(60_000) {
+    wm.getWorkInfosForUniqueWorkFlow(MANUAL_WORK_NAME).first { infos ->
+      infos.none { !it.state.isFinished }
+    }
   }
 }
