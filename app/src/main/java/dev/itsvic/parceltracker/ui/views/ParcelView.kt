@@ -36,6 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -65,9 +66,12 @@ fun ParcelView(
     onDelete: () -> Unit,
     onArchive: () -> Unit,
     onArchivePromptDismissal: () -> Unit,
+    // The carrier's tracking page, when known (#168).
+    websiteUrl: String? = null,
 ) {
   val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
   var expanded by remember { mutableStateOf(false) }
+  val uriHandler = LocalUriHandler.current
 
   Scaffold(
       topBar = {
@@ -103,6 +107,20 @@ fun ParcelView(
                         },
                         text = { Text(stringResource(R.string.archive)) },
                         onClick = onArchive,
+                        contentPadding = MenuItemContentPadding,
+                    )
+                if (websiteUrl != null)
+                    DropdownMenuItem(
+                        leadingIcon = {
+                          Icon(
+                              painterResource(R.drawable.outline_open_in_new_24),
+                              stringResource(R.string.open_in_browser))
+                        },
+                        text = { Text(stringResource(R.string.open_in_browser)) },
+                        onClick = {
+                          expanded = false
+                          runCatching { uriHandler.openUri(websiteUrl) }
+                        },
                         contentPadding = MenuItemContentPadding,
                     )
                 DropdownMenuItem(

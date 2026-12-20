@@ -2,6 +2,7 @@
 package dev.itsvic.parceltracker.api
 
 import java.net.URLDecoder
+import java.net.URLEncoder
 
 private val urlSubstringRegex = """https?://\S+""".toRegex()
 
@@ -50,3 +51,28 @@ fun parseTrackingUrl(url: String): TrackingUrlMatch? {
 // Convenience wrapper for ACTION_SEND: extracts a URL from raw text first.
 fun parseSharedText(rawText: String): TrackingUrlMatch? =
     extractFirstUrl(rawText)?.let { parseTrackingUrl(it) }
+
+/**
+ * The carrier's own public tracking page for a parcel, for "Open in browser" (upstream #168). Only
+ * carriers whose page URL is known are listed; every URL here is also recognised by
+ * [parseTrackingUrl], which the tests check.
+ */
+fun websiteTrackingUrl(service: Service, trackingId: String, postalCode: String?): String? {
+  fun enc(v: String) = URLEncoder.encode(v, "UTF-8")
+  val id = enc(trackingId)
+  val zip = postalCode?.filterNot { it.isWhitespace() }?.let(::enc)
+  return when (service) {
+    Service.UPS -> "https://www.ups.com/track?tracknum=$id"
+    Service.USPS -> "https://tools.usps.com/go/TrackConfirmAction?qtc_tLabels1=$id"
+    Service.GLS -> "https://gls-group.eu/EU/en/parcel-tracking?match=$id"
+    Service.GLS_NETHERLANDS ->
+        zip?.let { "https://www.gls-info.nl/tracking/ttlink?parcelNo=$id&zipCode=$it" }
+    Service.POST_NL -> zip?.let { "https://jouw.postnl.nl/track-and-trace/$id-NL-$it" }
+    Service.POLISH_POST -> "https://emonitoring.poczta-polska.pl/?numer=$id"
+    Service.INPOST -> "https://inpost.pl/sledzenie-przesylek?number=$id"
+    Service.SAMEDAY_RO -> "https://sameday.ro/#awb=$id"
+    Service.SAMEDAY_HU -> "https://sameday.hu/#awb=$id"
+    Service.SAMEDAY_BG -> "https://sameday.bg/#awb=$id"
+    else -> null
+  }
+}

@@ -3,6 +3,7 @@ import dev.itsvic.parceltracker.api.TrackingUrlMatch
 import dev.itsvic.parceltracker.api.extractFirstUrl
 import dev.itsvic.parceltracker.api.parseSharedText
 import dev.itsvic.parceltracker.api.parseTrackingUrl
+import dev.itsvic.parceltracker.api.websiteTrackingUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -220,5 +221,31 @@ class TrackingUrlParserTest {
     assertNull(
         parseTrackingUrl(
             "https://www.ups.com/track?tracknum=1Z999AA10123456784&x=" + "a".repeat(3000)))
+  }
+
+  @Test
+  fun websiteTrackingUrl_roundTripsThroughParser() {
+    val cases =
+        listOf(
+            TrackingUrlMatch(Service.UPS, "1Z999AA10123456784"),
+            TrackingUrlMatch(Service.GLS, "1234567890"),
+            TrackingUrlMatch(Service.GLS_NETHERLANDS, "00000000000000", "1234AB"),
+            TrackingUrlMatch(Service.POST_NL, "3SABCD1234567", "1234AB"),
+            TrackingUrlMatch(Service.POLISH_POST, "PX1234567890"),
+            TrackingUrlMatch(Service.INPOST, "123456789012345678901234"),
+            TrackingUrlMatch(Service.SAMEDAY_RO, "1234567890123"),
+            TrackingUrlMatch(Service.SAMEDAY_HU, "1234567890123"),
+            TrackingUrlMatch(Service.SAMEDAY_BG, "1234567890123"),
+        )
+    for (case in cases) {
+      val url = websiteTrackingUrl(case.service, case.trackingId, case.postalCode)
+      assertEquals(case, url?.let { parseTrackingUrl(it) })
+    }
+  }
+
+  @Test
+  fun websiteTrackingUrl_needsPostalCodeWhereTheCarrierDoes() {
+    assertNull(websiteTrackingUrl(Service.POST_NL, "3SABCD1234567", null))
+    assertNull(websiteTrackingUrl(Service.GLS_NETHERLANDS, "00000000000000", null))
   }
 }

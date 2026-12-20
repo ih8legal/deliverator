@@ -30,6 +30,7 @@
   <string name="more_options">More options</string>
   <string name="network_failure_detail">Your device may be offline, the service\'s servers may be offline, or the details you have entered are incorrect.</string>
   <string name="no_parcels_flavor">You currently do not have any parcels.</string>
+  <string name="open_in_browser">Open in browser</string>
   <string name="parcel_doesnt_exist_detail">This parcel does not exist on the delivery service\'s servers yet. Make sure the parcel details are correct.</string>
   <string name="parcel_history">Parcel history</string>
   <string name="parcel_name">Name</string>

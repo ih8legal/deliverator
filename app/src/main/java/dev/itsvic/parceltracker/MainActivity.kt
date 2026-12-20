@@ -57,6 +57,7 @@ import dev.itsvic.parceltracker.api.Status
 import dev.itsvic.parceltracker.api.getParcel
 import dev.itsvic.parceltracker.api.parseSharedText
 import dev.itsvic.parceltracker.api.parseTrackingUrl
+import dev.itsvic.parceltracker.api.websiteTrackingUrl
 import dev.itsvic.parceltracker.db.Parcel
 import dev.itsvic.parceltracker.db.ParcelId
 import dev.itsvic.parceltracker.db.ParcelStatus
@@ -398,6 +399,8 @@ fun ParcelAppNavigation(parcelToOpen: Int, addParcelIntent: AddParcelPage?) {
               dbParcel.service,
               dbParcel.isArchived,
               dbParcel.archivePromptDismissed,
+              websiteUrl =
+                  websiteTrackingUrl(dbParcel.service, dbParcel.parcelId, dbParcel.postalCode),
               onBackPressed = { navController.popBackStack() },
               onEdit = { navController.navigate(EditParcelPage(dbParcel.id)) },
               onDelete = {
