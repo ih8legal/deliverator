@@ -104,7 +104,8 @@ class MainActivity : ComponentActivity() {
       val parcelToOpen by parcelToOpen
       val addParcelIntent by addParcelIntent
 
-      ParcelTrackerTheme {
+      val preferences by dataStore.data.collectAsState(emptyPreferences())
+      ParcelTrackerTheme(amoledBlack = preferences[AMOLED_BLACK] == true) {
         Box(modifier = Modifier.background(color = MaterialTheme.colorScheme.background)) {
           ParcelAppNavigation(parcelToOpen, addParcelIntent)
         }

@@ -2,6 +2,8 @@
   <string name="about_app">About app</string>
   <string name="add_a_parcel">Add a parcel</string>
   <string name="add_parcel">Add parcel</string>
+  <string name="amoled_black_setting">Pure black dark theme</string>
+  <string name="amoled_black_setting_detail">Use a black background in dark mode, which saves power on OLED screens.</string>
   <string name="app_name" translatable="false">Deliveries</string>
   <string name="archive">Archive</string>
   <string name="archive_prompt_question">Do you want to archive this parcel?</string>
