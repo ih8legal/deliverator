@@ -35,10 +35,9 @@ object CainiaoDeliveryService : DeliveryService {
         parcel.detailList.map {
           ParcelHistoryItem(
               it.standerdDesc,
-              // Sometimes new parcels have no timezone info, so default to origin country (china)
-              LocalDateTime.ofInstant(
-                  Instant.ofEpochMilli(it.time),
-                  ZoneId.of(if (it.timeZone.isBlank()) "GMT+8" else it.timeZone)),
+              // `time` is an absolute epoch timestamp. Show it in the user's time zone like the
+              // other carriers do, rather than in the event's zone (#196).
+              LocalDateTime.ofInstant(Instant.ofEpochMilli(it.time), ZoneId.systemDefault()),
               "")
         }
 
