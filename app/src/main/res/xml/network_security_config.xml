@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!--
+      DHL moved api-eu.dhl.com to a chain under GlobalSign Root R46 in November 2026. Older
+      Android versions do not ship that root, so tracking failed with "Trust anchor for
+      certification path not found" (upstream #243). Trust it for DHL only, alongside the
+      system store. Source: Mozilla CA bundle (certifi), SHA-256
+      4F:A3:12:6D:8D:3A:11:D1:C4:85:5A:4F:80:7C:BA:D6:CF:91:9D:3A:5A:88:B0:3B:EA:2C:63:72:D9:3C:40:C9
+    -->
+    <domain-config>
+        <domain includeSubdomains="true">dhl.com</domain>
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="@raw/globalsign_root_r46" />
+        </trust-anchors>
+    </domain-config>
+</network-security-config>
