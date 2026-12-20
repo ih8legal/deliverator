@@ -3,6 +3,7 @@ package dev.itsvic.parceltracker.ui.views
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,6 +15,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -29,7 +32,10 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -48,8 +54,10 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import dev.itsvic.parceltracker.AMOLED_BLACK
 import dev.itsvic.parceltracker.BuildConfig
+import dev.itsvic.parceltracker.DATE_FORMAT
 import dev.itsvic.parceltracker.DEMO_MODE
 import dev.itsvic.parceltracker.DHL_API_KEY
+import dev.itsvic.parceltracker.DateFormatOption
 import dev.itsvic.parceltracker.R
 import dev.itsvic.parceltracker.UNMETERED_ONLY
 import dev.itsvic.parceltracker.api.ParcelHistoryItem
@@ -74,6 +82,15 @@ fun SettingsView(
   val demoMode = preferences[DEMO_MODE] == true
   val unmeteredOnly = preferences[UNMETERED_ONLY] == true
   val amoledBlack = preferences[AMOLED_BLACK] == true
+  val dateFormat = DateFormatOption.fromKey(preferences[DATE_FORMAT])
+  var dateFormatMenuOpen by remember { mutableStateOf(false) }
+  // Each option is shown as an example of what it looks like, so it needs no translation.
+  val sampleTime = remember { LocalDateTime.now() }
+  @Composable
+  fun dateFormatLabel(option: DateFormatOption): String =
+      if (option == DateFormatOption.SYSTEM)
+          stringResource(R.string.date_format_system, sampleTime.format(option.formatter()))
+      else sampleTime.format(option.formatter())
   val coroutineScope = rememberCoroutineScope()
   val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
@@ -138,6 +155,31 @@ fun SettingsView(
               style = MaterialTheme.typography.bodyMedium)
         }
         SettingsSwitch(checked = amoledBlack, onCheckedChange = { setValue(AMOLED_BLACK, it) })
+      }
+
+      Box {
+        Column(
+            modifier =
+                Modifier.clickable { dateFormatMenuOpen = true }
+                    .padding(16.dp, 12.dp)
+                    .fillMaxWidth()) {
+              Text(stringResource(R.string.date_format_setting))
+              Text(dateFormatLabel(dateFormat), style = MaterialTheme.typography.bodyMedium)
+            }
+        DropdownMenu(
+            expanded = dateFormatMenuOpen,
+            onDismissRequest = { dateFormatMenuOpen = false },
+        ) {
+          DateFormatOption.entries.forEach { option ->
+            DropdownMenuItem(
+                text = { Text(dateFormatLabel(option)) },
+                onClick = {
+                  dateFormatMenuOpen = false
+                  setValue(DATE_FORMAT, option.key)
+                },
+            )
+          }
+        }
       }
 
       Text(

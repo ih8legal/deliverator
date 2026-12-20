@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.MutableState
@@ -65,6 +66,7 @@ import dev.itsvic.parceltracker.db.ParcelStatus
 import dev.itsvic.parceltracker.db.ParcelWithStatus
 import dev.itsvic.parceltracker.db.deleteParcel
 import dev.itsvic.parceltracker.db.demoModeParcels
+import dev.itsvic.parceltracker.ui.components.LocalHistoryTimeFormatter
 import dev.itsvic.parceltracker.ui.theme.ParcelTrackerTheme
 import dev.itsvic.parceltracker.ui.views.AddEditParcelView
 import dev.itsvic.parceltracker.ui.views.HomeView
@@ -107,9 +109,13 @@ class MainActivity : ComponentActivity() {
 
       val preferences by dataStore.data.collectAsState(emptyPreferences())
       ParcelTrackerTheme(amoledBlack = preferences[AMOLED_BLACK] == true) {
-        Box(modifier = Modifier.background(color = MaterialTheme.colorScheme.background)) {
-          ParcelAppNavigation(parcelToOpen, addParcelIntent)
-        }
+        CompositionLocalProvider(
+            LocalHistoryTimeFormatter provides
+                DateFormatOption.fromKey(preferences[DATE_FORMAT]).formatter()) {
+              Box(modifier = Modifier.background(color = MaterialTheme.colorScheme.background)) {
+                ParcelAppNavigation(parcelToOpen, addParcelIntent)
+              }
+            }
       }
     }
   }

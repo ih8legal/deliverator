@@ -12,6 +12,8 @@
   <string name="channel_name">Parcel events</string>
   <string name="close_search">Close search</string>
   <string name="current_status">Current status</string>
+  <string name="date_format_setting">Date format</string>
+  <string name="date_format_system">System default (%1$s)</string>
   <string name="delete">Delete</string>
   <string name="delivery_service">Delivery service</string>
   <string name="demo_mode">Demo mode</string>
