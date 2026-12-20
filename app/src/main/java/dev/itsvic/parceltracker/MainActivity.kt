@@ -47,6 +47,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import androidx.room.withTransaction
 import com.squareup.moshi.JsonDataException
 import dev.itsvic.parceltracker.api.APIKeyMissingException
 import dev.itsvic.parceltracker.api.Parcel as APIParcel
@@ -435,19 +436,23 @@ fun ParcelAppNavigation(parcelToOpen: Int, addParcelIntent: AddParcelPage?) {
                   return@ParcelView
                 }
                 scope.launch(Dispatchers.IO) {
-                  db.parcelDao().update(dbParcel.copy(isArchived = true))
-                  // Replace, never append, any archived history left from an earlier archival.
-                  db.parcelHistoryDao().deleteByParcelId(ParcelId(dbParcel.id))
-                  db.parcelHistoryDao()
-                      .insert(
-                          apiParcel!!.history.map {
-                            dev.itsvic.parceltracker.db.ParcelHistoryItem(
-                                description = it.description,
-                                location = it.location,
-                                time = it.time,
-                                parcelId = dbParcel.id,
-                            )
-                          })
+                  // One transaction: an archived parcel is never refetched, so it must not end
+                  // up archived without its history.
+                  db.withTransaction {
+                    db.parcelDao().update(dbParcel.copy(isArchived = true))
+                    // Replace, never append, any archived history left from an earlier archival.
+                    db.parcelHistoryDao().deleteByParcelId(ParcelId(dbParcel.id))
+                    db.parcelHistoryDao()
+                        .insert(
+                            apiParcel!!.history.map {
+                              dev.itsvic.parceltracker.db.ParcelHistoryItem(
+                                  description = it.description,
+                                  location = it.location,
+                                  time = it.time,
+                                  parcelId = dbParcel.id,
+                              )
+                            })
+                  }
                 }
               },
               onArchivePromptDismissal = {
@@ -525,11 +530,12 @@ fun ParcelAppNavigation(parcelToOpen: Int, addParcelIntent: AddParcelPage?) {
                           isArchived = parcel.isArchived,
                           archivePromptDismissed = parcel.archivePromptDismissed,
                       )
-                  else {
-                    if (parcel.isArchived) db.parcelHistoryDao().deleteByParcelId(ParcelId(it.id))
-                    it
-                  }
-              db.parcelDao().update(updated)
+                  else it
+              db.withTransaction {
+                if (!sameShipment && parcel.isArchived)
+                    db.parcelHistoryDao().deleteByParcelId(ParcelId(it.id))
+                db.parcelDao().update(updated)
+              }
               scope.launch { navController.popBackStack() }
             }
           },
