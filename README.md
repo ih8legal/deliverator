@@ -23,12 +23,27 @@ Deliveries is an app that lets you track your parcels from various providers wit
 </a>
 </p>
 
+## Building
+
+You need JDK 17 (CI uses Temurin 17) and the Android SDK with platform 37 installed. Point Gradle
+at the SDK with `ANDROID_HOME` or a `local.properties` file containing `sdk.dir=/path/to/sdk`;
+Android Studio sets this up for you.
+
+```sh
+./gradlew assembleDebug            # debug APK in app/build/outputs/apk/debug/
+./gradlew testReleaseUnitTest      # unit tests, as run by CI
+./gradlew assembleRelease          # release APK (unsigned unless you configure signing)
+```
+
 ## Contributing
 
 We use `ktfmt` for formatting files. For ease of use, we included the sample editorconfig that comes with `ktfmt`, as well as a helper script to invoke it.
 To format all the code, simply run `./scripts/ktfmt.sh .`. It will download `ktfmt` if necessary.
+The script needs `java` (JDK 17 works) and `wget` on your `PATH`.
 
 Similarly, we have `./scripts/sort-strings.sh` to sort translation files by key. This script uses Nix to pull in `xsltproc` from `libxslt`.
+Without Nix, install `xsltproc` (usually in your distribution's `libxslt` or `xsltproc` package) and run the same
+command for each file: `xsltproc --output path/to/strings.xml scripts/sort-strings.xslt path/to/strings.xml`.
 
 ## Supported services
 
