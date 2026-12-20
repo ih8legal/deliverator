@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <plurals name="archive_failed_count">
+    <item quantity="one">%d parcel could not be archived because it could not be refreshed.</item>
+    <item quantity="other">%d parcels could not be archived because they could not be refreshed.</item>
+  </plurals>
+  <plurals name="delete_parcels_title">
+    <item quantity="one">Delete %d parcel?</item>
+    <item quantity="other">Delete %d parcels?</item>
+  </plurals>
+  <plurals name="selected_count">
+    <item quantity="one">%d selected</item>
+    <item quantity="other">%d selected</item>
+  </plurals>
+</resources>

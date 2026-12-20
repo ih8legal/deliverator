@@ -64,6 +64,7 @@ import dev.itsvic.parceltracker.db.Parcel
 import dev.itsvic.parceltracker.db.ParcelId
 import dev.itsvic.parceltracker.db.ParcelStatus
 import dev.itsvic.parceltracker.db.ParcelWithStatus
+import dev.itsvic.parceltracker.db.archiveParcel
 import dev.itsvic.parceltracker.db.deleteParcel
 import dev.itsvic.parceltracker.db.demoModeParcels
 import dev.itsvic.parceltracker.ui.components.LocalHistoryTimeFormatter
@@ -74,8 +75,10 @@ import dev.itsvic.parceltracker.ui.views.ParcelView
 import dev.itsvic.parceltracker.ui.views.SettingsView
 import java.time.LocalDateTime
 import java.time.ZoneId
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import okio.IOException
 
@@ -311,6 +314,47 @@ fun ParcelAppNavigation(parcelToOpen: Int, addParcelIntent: AddParcelPage?) {
           onNavigateToAddParcel = { navController.navigate(route = AddParcelPage()) },
           onNavigateToParcel = { navController.navigate(route = ParcelPage(it.id)) },
           onNavigateToSettings = { navController.navigate(route = SettingsPage) },
+          onDeleteParcels = { selected ->
+            if (demoMode) {
+              Toast.makeText(context, demoModeActionBlock, Toast.LENGTH_SHORT).show()
+              return@HomeView
+            }
+            scope.launch(Dispatchers.IO) { selected.forEach { deleteParcel(it) } }
+          },
+          onArchiveParcels = { selected ->
+            if (demoMode) {
+              Toast.makeText(context, demoModeActionBlock, Toast.LENGTH_SHORT).show()
+              return@HomeView
+            }
+            // Archiving stores the full history, so each parcel is fetched first. Parcels that
+            // cannot be fetched are left as they are.
+            scope.launch(Dispatchers.IO) {
+              var failed = 0
+              selected
+                  .filter { !it.isArchived }
+                  .forEach { parcel ->
+                    try {
+                      val api =
+                          context.getParcel(parcel.parcelId, parcel.postalCode, parcel.service)
+                      archiveParcel(parcel, api.history)
+                    } catch (e: CancellationException) {
+                      throw e
+                    } catch (e: Exception) {
+                      Log.w("MainActivity", "Could not archive ${parcel.id}", e)
+                      failed++
+                    }
+                  }
+              if (failed > 0)
+                  withContext(Dispatchers.Main) {
+                    Toast.makeText(
+                            context,
+                            context.resources.getQuantityString(
+                                R.plurals.archive_failed_count, failed, failed),
+                            Toast.LENGTH_LONG)
+                        .show()
+                  }
+            }
+          },
       )
     }
 
@@ -441,25 +485,7 @@ fun ParcelAppNavigation(parcelToOpen: Int, addParcelIntent: AddParcelPage?) {
                   Toast.makeText(context, demoModeActionBlock, Toast.LENGTH_SHORT).show()
                   return@ParcelView
                 }
-                scope.launch(Dispatchers.IO) {
-                  // One transaction: an archived parcel is never refetched, so it must not end
-                  // up archived without its history.
-                  db.withTransaction {
-                    db.parcelDao().update(dbParcel.copy(isArchived = true))
-                    // Replace, never append, any archived history left from an earlier archival.
-                    db.parcelHistoryDao().deleteByParcelId(ParcelId(dbParcel.id))
-                    db.parcelHistoryDao()
-                        .insert(
-                            apiParcel!!.history.map {
-                              dev.itsvic.parceltracker.db.ParcelHistoryItem(
-                                  description = it.description,
-                                  location = it.location,
-                                  time = it.time,
-                                  parcelId = dbParcel.id,
-                              )
-                            })
-                  }
-                }
+                scope.launch(Dispatchers.IO) { archiveParcel(dbParcel, apiParcel!!.history) }
               },
               onArchivePromptDismissal = {
                 if (demoMode) {

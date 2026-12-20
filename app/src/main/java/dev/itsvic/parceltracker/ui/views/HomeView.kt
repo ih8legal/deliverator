@@ -10,10 +10,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -24,6 +26,7 @@ import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -37,6 +40,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
@@ -61,6 +66,8 @@ fun HomeView(
     onNavigateToSettings: () -> Unit,
     isRefreshing: Boolean = false,
     onRefresh: () -> Unit = {},
+    onDeleteParcels: (List<Parcel>) -> Unit = {},
+    onArchiveParcels: (List<Parcel>) -> Unit = {},
 ) {
   val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
   var expanded by remember { mutableStateOf(false) }
@@ -81,50 +88,93 @@ fun HomeView(
     query = ""
   }
 
+  // Multi-select (upstream #195): long press a parcel to start selecting.
+  var selectedIds by rememberSaveable { mutableStateOf(listOf<Int>()) }
+  // Drop selections for parcels that are gone (deleted, or filtered out by search).
+  val visibleIds = shownParcels.map { it.parcel.id }.toSet()
+  val selection = selectedIds.filter { it in visibleIds }
+  val selecting = selection.isNotEmpty()
+  fun toggle(id: Int) {
+    selectedIds = if (id in selectedIds) selectedIds - id else selectedIds + id
+  }
+  val selectedParcels = { parcels.map { it.parcel }.filter { it.id in selection } }
+  var confirmDelete by remember { mutableStateOf(false) }
+  BackHandler(enabled = selecting) { selectedIds = emptyList() }
+
   Scaffold(
       topBar = {
-        LargeTopAppBar(
-            title = { Text(stringResource(R.string.app_name)) },
-            scrollBehavior = scrollBehavior,
-            actions = {
-              IconButton(
-                  onClick = {
-                    searching = !searching
-                    if (!searching) query = ""
-                  }) {
-                    if (searching) Icon(Icons.Filled.Close, stringResource(R.string.close_search))
-                    else Icon(Icons.Filled.Search, stringResource(R.string.search_parcels))
+        if (selecting)
+            LargeTopAppBar(
+                title = {
+                  Text(
+                      pluralStringResource(
+                          R.plurals.selected_count, selection.size, selection.size))
+                },
+                navigationIcon = {
+                  IconButton(onClick = { selectedIds = emptyList() }) {
+                    Icon(Icons.Filled.Close, stringResource(R.string.clear_selection))
                   }
-              IconButton(onClick = { expanded = !expanded }) {
-                Icon(Icons.Filled.MoreVert, stringResource(R.string.more_options))
-              }
-              DropdownMenu(
-                  expanded = expanded,
-                  onDismissRequest = { expanded = false },
-              ) {
-                DropdownMenuItem(
-                    leadingIcon = {
-                      Icon(Icons.Filled.Settings, stringResource(R.string.settings))
-                    },
-                    text = { Text(stringResource(R.string.settings)) },
-                    onClick = {
-                      expanded = false
-                      onNavigateToSettings()
-                    },
-                    contentPadding = MenuItemContentPadding,
-                )
-                DropdownMenuItem(
-                    leadingIcon = { Icon(Icons.Filled.Info, stringResource(R.string.about_app)) },
-                    text = { Text(stringResource(R.string.about_app)) },
-                    onClick = {
-                      expanded = false
-                      aboutDialogOpen = true
-                    },
-                    contentPadding = MenuItemContentPadding,
-                )
-              }
-            },
-        )
+                },
+                actions = {
+                  IconButton(
+                      onClick = {
+                        onArchiveParcels(selectedParcels())
+                        selectedIds = emptyList()
+                      }) {
+                        Icon(painterResource(R.drawable.archive), stringResource(R.string.archive))
+                      }
+                  IconButton(onClick = { confirmDelete = true }) {
+                    Icon(Icons.Filled.Delete, stringResource(R.string.delete))
+                  }
+                },
+                scrollBehavior = scrollBehavior,
+            )
+        else
+            LargeTopAppBar(
+                title = { Text(stringResource(R.string.app_name)) },
+                scrollBehavior = scrollBehavior,
+                actions = {
+                  IconButton(
+                      onClick = {
+                        searching = !searching
+                        if (!searching) query = ""
+                      }) {
+                        if (searching)
+                            Icon(Icons.Filled.Close, stringResource(R.string.close_search))
+                        else Icon(Icons.Filled.Search, stringResource(R.string.search_parcels))
+                      }
+                  IconButton(onClick = { expanded = !expanded }) {
+                    Icon(Icons.Filled.MoreVert, stringResource(R.string.more_options))
+                  }
+                  DropdownMenu(
+                      expanded = expanded,
+                      onDismissRequest = { expanded = false },
+                  ) {
+                    DropdownMenuItem(
+                        leadingIcon = {
+                          Icon(Icons.Filled.Settings, stringResource(R.string.settings))
+                        },
+                        text = { Text(stringResource(R.string.settings)) },
+                        onClick = {
+                          expanded = false
+                          onNavigateToSettings()
+                        },
+                        contentPadding = MenuItemContentPadding,
+                    )
+                    DropdownMenuItem(
+                        leadingIcon = {
+                          Icon(Icons.Filled.Info, stringResource(R.string.about_app))
+                        },
+                        text = { Text(stringResource(R.string.about_app)) },
+                        onClick = {
+                          expanded = false
+                          aboutDialogOpen = true
+                        },
+                        contentPadding = MenuItemContentPadding,
+                    )
+                  }
+                },
+            )
       },
       floatingActionButton = {
         FloatingActionButton(onClick = onNavigateToAddParcel) {
@@ -170,7 +220,14 @@ fun HomeView(
                 }
 
             items(shownParcels.reversed()) { parcel ->
-              ParcelRow(parcel.parcel, parcel.status?.status) { onNavigateToParcel(parcel.parcel) }
+              ParcelRow(
+                  parcel.parcel,
+                  parcel.status?.status,
+                  selected = parcel.parcel.id in selection,
+                  onLongClick = { toggle(parcel.parcel.id) },
+              ) {
+                if (selecting) toggle(parcel.parcel.id) else onNavigateToParcel(parcel.parcel)
+              }
             }
           }
         }
@@ -178,6 +235,32 @@ fun HomeView(
         if (aboutDialogOpen) {
           AboutDialog { aboutDialogOpen = false }
         }
+
+        if (confirmDelete)
+            AlertDialog(
+                onDismissRequest = { confirmDelete = false },
+                title = {
+                  Text(
+                      pluralStringResource(
+                          R.plurals.delete_parcels_title, selection.size, selection.size))
+                },
+                text = { Text(stringResource(R.string.delete_parcels_detail)) },
+                confirmButton = {
+                  TextButton(
+                      onClick = {
+                        confirmDelete = false
+                        onDeleteParcels(selectedParcels())
+                        selectedIds = emptyList()
+                      }) {
+                        Text(stringResource(R.string.delete))
+                      }
+                },
+                dismissButton = {
+                  TextButton(onClick = { confirmDelete = false }) {
+                    Text(stringResource(R.string.cancel))
+                  }
+                },
+            )
       }
 }
 
