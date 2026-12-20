@@ -447,8 +447,10 @@ fun ParcelAppNavigation(parcelToOpen: Int, addParcelIntent: AddParcelPage?) {
 
     composable<AddParcelPage> { backStackEntry ->
       val route: AddParcelPage = backStackEntry.toRoute()
+      val existingParcels by db.parcelDao().getAll().collectAsState(emptyList())
       AddEditParcelView(
           null,
+          existingParcels = existingParcels,
           prefillService = route.prefillService ?: Service.UNDEFINED,
           prefillTrackingId = route.prefillTrackingId ?: "",
           prefillPostalCode = route.prefillPostalCode ?: "",
@@ -484,8 +486,10 @@ fun ParcelAppNavigation(parcelToOpen: Int, addParcelIntent: AddParcelPage?) {
             CircularProgressIndicator()
           }
 
+      val existingParcels by db.parcelDao().getAll().collectAsState(emptyList())
       AddEditParcelView(
           parcel,
+          existingParcels = existingParcels,
           onBackPressed = { navController.popBackStack() },
           onCompleted = {
             if (demoMode) {

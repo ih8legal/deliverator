@@ -17,6 +17,7 @@
   <string name="dhl_api_key_flavor_text">DHL requires us to ask users to provide an API key. You can get one for free from &lt;a href=\"https://developer.dhl.com\"&gt;DHL\'s API Developer Portal&lt;/a&gt; and signing up for the \"Shipment Tracking - Unified\" API.</string>
   <string name="donate">Donate</string>
   <string name="dump_logs_button">Dump logs to file</string>
+  <string name="duplicate_parcel_error_text">You are already tracking this parcel.</string>
   <string name="edit">Edit</string>
   <string name="edit_parcel">Edit parcel</string>
   <string name="error_json_conversion">There was an error parsing the response, possibly because the API changed.\n\nJSON conversion error message:\n%1$s</string>
@@ -32,6 +33,7 @@
   <string name="parcel_doesnt_exist_detail">This parcel does not exist on the delivery service\'s servers yet. Make sure the parcel details are correct.</string>
   <string name="parcel_history">Parcel history</string>
   <string name="parcel_name">Name</string>
+  <string name="paste_from_clipboard">Paste from clipboard</string>
   <string name="postal_code">Postal code</string>
   <string name="postal_code_error_text">Postal code must not be blank.</string>
   <string name="property_delivery_time">Delivered at</string>

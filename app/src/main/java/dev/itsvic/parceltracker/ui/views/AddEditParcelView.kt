@@ -35,6 +35,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
@@ -43,6 +45,7 @@ import dev.itsvic.parceltracker.R
 import dev.itsvic.parceltracker.api.Service
 import dev.itsvic.parceltracker.api.getDeliveryService
 import dev.itsvic.parceltracker.api.getDeliveryServiceName
+import dev.itsvic.parceltracker.api.parseSharedText
 import dev.itsvic.parceltracker.api.serviceOptions
 import dev.itsvic.parceltracker.db.Parcel
 import dev.itsvic.parceltracker.ui.theme.ParcelTrackerTheme
@@ -56,6 +59,8 @@ fun AddEditParcelView(
     prefillPostalCode: String = "",
     onBackPressed: () -> Unit,
     onCompleted: (Parcel) -> Unit,
+    // Parcels already saved, used to refuse duplicates (#220).
+    existingParcels: List<Parcel> = emptyList(),
 ) {
   val isEdit = parcel != null
 
@@ -63,6 +68,8 @@ fun AddEditParcelView(
   var nameError by remember { mutableStateOf(false) }
   var trackingId by remember { mutableStateOf(parcel?.parcelId ?: prefillTrackingId) }
   var idError by remember { mutableStateOf(false) }
+  var duplicateError by remember { mutableStateOf(false) }
+  val clipboard = LocalClipboardManager.current
   var specifyPostalCode by remember {
     mutableStateOf(parcel?.postalCode != null || prefillPostalCode.isNotBlank())
   }
@@ -77,14 +84,12 @@ fun AddEditParcelView(
     // reset error states first
     nameError = false
     idError = false
+    duplicateError = false
     serviceError = false
     postalCodeError = false
 
     var success = true
-    if (humanName.isBlank()) {
-      success = false
-      nameError = true
-    }
+    // The name is optional (#107): a blank name falls back to the tracking ID on save.
     if (trackingId.isBlank()) {
       success = false
       idError = true
@@ -99,8 +104,41 @@ fun AddEditParcelView(
       postalCodeError = true
     }
 
+    val normalizedId = trackingId.filterNot { it.isWhitespace() }
+    if (success &&
+        existingParcels.any {
+          it.id != parcel?.id &&
+              it.service == service &&
+              it.parcelId
+                  .filterNot { c -> c.isWhitespace() }
+                  .equals(normalizedId, ignoreCase = true)
+        }) {
+      success = false
+      duplicateError = true
+    }
+
     if (!success) return false
     return true
+  }
+
+  // Paste from clipboard (#89): a tracking link fills in the carrier too, anything else is taken
+  // as the tracking ID.
+  fun pasteFromClipboard() {
+    val text = clipboard.getText()?.text?.trim().orEmpty()
+    if (text.isEmpty()) return
+    val match = parseSharedText(text)
+    if (match != null) {
+      trackingId = match.trackingId
+      service = match.service
+      match.postalCode?.let {
+        postalCode = it
+        specifyPostalCode = true
+      }
+    } else {
+      trackingId = text.filterNot { it.isWhitespace() }
+    }
+    idError = false
+    duplicateError = false
   }
 
   var expanded by remember { mutableStateOf(false) }
@@ -154,12 +192,24 @@ fun AddEditParcelView(
             onValueChange = {
               trackingId = it
               idError = false
+              duplicateError = false
             },
             singleLine = true,
             label = { Text(stringResource(R.string.tracking_id)) },
             modifier = Modifier.fillMaxWidth(),
-            isError = idError,
-            supportingText = { if (idError) Text(stringResource(R.string.tracking_id_error_text)) },
+            isError = idError || duplicateError,
+            trailingIcon = {
+              IconButton(onClick = { pasteFromClipboard() }) {
+                Icon(
+                    painterResource(R.drawable.outline_content_paste_24),
+                    stringResource(R.string.paste_from_clipboard),
+                )
+              }
+            },
+            supportingText = {
+              if (idError) Text(stringResource(R.string.tracking_id_error_text))
+              else if (duplicateError) Text(stringResource(R.string.duplicate_parcel_error_text))
+            },
         )
 
         // Service dropdown
@@ -252,7 +302,10 @@ fun AddEditParcelView(
                   onCompleted(
                       Parcel(
                           id = parcel?.id ?: 0,
-                          humanName = humanName,
+                          humanName =
+                              humanName.trim().ifBlank {
+                                trackingId.filterNot { it.isWhitespace() }
+                              },
                           // Copied tracking numbers often contain spaces (e.g. DPD UK "1234 5678
                           // 9012 34") or a trailing space, which breaks several carriers (#176).
                           parcelId = trackingId.filterNot { it.isWhitespace() },
