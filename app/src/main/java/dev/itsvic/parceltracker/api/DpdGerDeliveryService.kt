@@ -27,11 +27,12 @@ object DpdGerDeliveryService : DeliveryService {
           throw ParcelNonExistentException()
         }
 
+    // DPD returns a null parcelLifeCycleData for unknown or not yet populated parcels (#173).
+    val lifeCycle =
+        resp.parcellifecycleResponse.parcelLifeCycleData ?: throw ParcelNonExistentException()
+
     val status =
-        when (val current =
-            resp.parcellifecycleResponse.parcelLifeCycleData.statusInfo
-                .find { it.isCurrentStatus == true }
-                ?.status) {
+        when (val current = lifeCycle.statusInfo.find { it.isCurrentStatus == true }?.status) {
           "ACCEPTED" -> Status.Preadvice
           "ON_THE_ROAD" -> Status.InTransit
           "HANDOVER_CONSIGNOR_TO_PARCELSHOP",
@@ -41,10 +42,7 @@ object DpdGerDeliveryService : DeliveryService {
           else -> logUnknownStatus("DPD Germany", current!!)
         }
 
-    val h =
-        resp.parcellifecycleResponse.parcelLifeCycleData.statusInfo.filter {
-          it.statusHasBeenReached
-        }
+    val h = lifeCycle.statusInfo.filter { it.statusHasBeenReached }
 
     val formatter = DateTimeFormatter.ofPattern("dd.MM.yyyy, HH:mm")
     val history =
@@ -72,7 +70,7 @@ object DpdGerDeliveryService : DeliveryService {
   internal data class ParcelData(val parcellifecycleResponse: ParcelLifeCycleResponse)
 
   @JsonClass(generateAdapter = true)
-  internal data class ParcelLifeCycleResponse(val parcelLifeCycleData: ParcelLifeCycleData)
+  internal data class ParcelLifeCycleResponse(val parcelLifeCycleData: ParcelLifeCycleData?)
 
   @JsonClass(generateAdapter = true)
   internal data class ParcelLifeCycleData(

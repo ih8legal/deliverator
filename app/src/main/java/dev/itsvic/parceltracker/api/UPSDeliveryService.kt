@@ -8,10 +8,12 @@ import dev.itsvic.parceltracker.R
 import dev.itsvic.parceltracker.misc.defaultRegionsForLanguageCode
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import java.util.Locale
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import okhttp3.Request
 import okhttp3.coroutines.executeAsync
@@ -65,27 +67,15 @@ object UPSDeliveryService : DeliveryService {
       throw ParcelNonExistentException()
     }
 
+    // UPS sometimes leaves gmtDate/gmtTime null on individual activities (#77, #198). Fall back to
+    // the local date and time UPS shows on its website, and drop an activity only if it has no
+    // usable date at all.
     val history =
-        details.shipmentProgressActivities!!.map {
-          val gmtDate =
-              LocalDateTime.parse(
-                  "${it.gmtDate.subSequence(0, 4)}-${
-                    it.gmtDate.subSequence(
-                        4,
-                        6,
-                    )
-                }-${it.gmtDate.subSequence(6, 8)}T${it.gmtTime}",
-                  DateTimeFormatter.ISO_DATE_TIME,
-              )
-          val adjustedDate =
-              gmtDate
-                  .atOffset(ZoneOffset.UTC)
-                  .withOffsetSameInstant(ZoneId.systemDefault().rules.getOffset(gmtDate))
-                  .toLocalDateTime()
-
+        details.shipmentProgressActivities.orEmpty().mapNotNull {
+          val time = activityTime(it) ?: return@mapNotNull null
           ParcelHistoryItem(
               Html.fromHtml(it.activityScan, Html.FROM_HTML_MODE_LEGACY).toString(),
-              adjustedDate,
+              time,
               it.location,
           )
         }
@@ -123,17 +113,29 @@ object UPSDeliveryService : DeliveryService {
             "cms.stapp.oct" -> 10
             "cms.stapp.nov" -> 11
             "cms.stapp.dec" -> 12
-            else -> 0
+            else -> null
           }
-      val day = details.scheduledDeliveryDateDetail.dayNum.toInt()
-      val date = LocalDate.now().withMonth(month).withDayOfMonth(day)
-      val eta =
-          (date?.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)) +
-              "\n"
-              // cleanup A.M., P.M. -> AM, PM
-              +
-              details.packageStatusTime.replace(".M.", "M"))
-      metadata[R.string.property_eta] = eta
+      val day = details.scheduledDeliveryDateDetail.dayNum.toIntOrNull()
+      // An unknown month key or day used to crash (withMonth(0)); skip the ETA instead.
+      val date =
+          if (month != null && day != null)
+              runCatching { LocalDate.now().withMonth(month).withDayOfMonth(day) }.getOrNull()
+          else null
+      if (date != null) {
+        val statusTime =
+            when (val raw = details.packageStatusTime) {
+              // UPS sends a CMS key instead of a time for end-of-day delivery (#140). The rest of
+              // this string comes from UPS in English too, so no resource is needed.
+              "cms.stapp.eod" -> "End of Day"
+              else ->
+                  if (raw.startsWith("cms.")) null
+                  // cleanup A.M., P.M. -> AM, PM
+                  else raw.replace(".M.", "M")
+            }
+        metadata[R.string.property_eta] =
+            date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)) +
+                (statusTime?.let { "\n$it" } ?: "")
+      }
     }
 
     return Parcel(trackingId, history, status, metadata)
@@ -195,12 +197,52 @@ object UPSDeliveryService : DeliveryService {
   @JsonClass(generateAdapter = true)
   internal data class PkgMoreInfo(val weight: String, val weightUnit: String?)
 
+  private val localDateFormat = DateTimeFormatter.ofPattern("MM/dd/yyyy", Locale.US)
+  private val localTimeFormat = DateTimeFormatter.ofPattern("h:mm a", Locale.US)
+
+  private fun activityTime(entry: ActivityEntry): LocalDateTime? {
+    val gmtDate = entry.gmtDate?.takeIf { it.length == 8 }
+    if (gmtDate != null && !entry.gmtTime.isNullOrBlank()) {
+      runCatching {
+            val utc =
+                LocalDateTime.parse(
+                    "${gmtDate.substring(0, 4)}-${gmtDate.substring(4, 6)}-${gmtDate.substring(6, 8)}T${entry.gmtTime}",
+                    DateTimeFormatter.ISO_DATE_TIME,
+                )
+            utc.atOffset(ZoneOffset.UTC)
+                .withOffsetSameInstant(ZoneId.systemDefault().rules.getOffset(utc))
+                .toLocalDateTime()
+          }
+          .getOrNull()
+          ?.let {
+            return it
+          }
+    }
+    val localDate =
+        entry.date?.let { runCatching { LocalDate.parse(it, localDateFormat) }.getOrNull() }
+    if (localDate != null) {
+      val localTime =
+          entry.time?.let {
+            runCatching { LocalTime.parse(it.replace(".M.", "M").uppercase(), localTimeFormat) }
+                .getOrNull()
+          }
+      return localDate.atTime(localTime ?: LocalTime.MIDNIGHT)
+    }
+    return gmtDate?.let {
+      runCatching { LocalDate.parse(it, DateTimeFormatter.BASIC_ISO_DATE).atStartOfDay() }
+          .getOrNull()
+    }
+  }
+
   @JsonClass(generateAdapter = true)
   internal data class ActivityEntry(
       val location: String,
       val activityScan: String,
-      val gmtDate: String,
-      val gmtTime: String,
+      val gmtDate: String?,
+      val gmtTime: String?,
+      // Local date/time as shown on ups.com, used when the GMT fields are missing.
+      val date: String? = null,
+      val time: String? = null,
   )
 
   @JsonClass(generateAdapter = true)
